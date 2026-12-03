@@ -1,8 +1,11 @@
-export default function Home() {
-  return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-3 px-6 text-center">
-      <h1 className="text-2xl font-semibold text-primary">Risyu+</h1>
-      <p className="text-muted">準備中です。</p>
-    </main>
-  );
+import { redirect } from "next/navigation";
+import { getStatus } from "@/server/auth/service";
+import { getCurrentUser } from "@/server/auth/current";
+
+export const dynamic = "force-dynamic";
+
+export default async function Root() {
+  if (await getCurrentUser()) redirect("/home");
+  const { setupDone } = await getStatus();
+  redirect(setupDone ? "/login" : "/setup");
 }
