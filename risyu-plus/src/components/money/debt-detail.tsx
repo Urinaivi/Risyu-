@@ -12,7 +12,8 @@ export type PaymentItem = {
   id: string; amount: number; paidOn: string; memo: string; createdByName: string; createdAt: string;
   voidedAt: string | null; voidedByName: string | null;
 };
-type Detail = { debt: DebtItem; payments: PaymentItem[]; me: { id: string; nickname: string } };
+type OffsetRef = { offsetId: string; executedAt: string; allocated: number; valid: number };
+type Detail = { debt: DebtItem; payments: PaymentItem[]; offsets: OffsetRef[]; me: { id: string; nickname: string } };
 
 export function DebtDetail({ id }: { id: string }) {
   const router = useRouter();
@@ -140,9 +141,24 @@ export function DebtDetail({ id }: { id: string }) {
         )}
       </Card>
 
+      {data.offsets.length > 0 && (
+        <Card title="相殺の履歴">
+          <ul className="flex flex-col gap-2">
+            {data.offsets.map((o) => (
+              <li key={o.offsetId + o.executedAt}>
+                <Link href={`/money/offsets/${o.offsetId}`} className="block rounded-xl border border-border bg-white p-3 text-sm">
+                  相殺 {formatYen(o.allocated)}{o.valid !== o.allocated && <span className="text-muted">（有効 {formatYen(o.valid)}）</span>}
+                  <span className="ml-2 text-xs text-muted">{new Date(o.executedAt).toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo" })}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
       {!deleted && (
         <Card title="この記録を削除">
-          {d.hasHistory ? <p className="text-sm text-muted">有効な返済があるため、削除できません。返済をすべて取り消すと削除できます。</p> : (
+          {d.hasHistory ? <p className="text-sm text-muted">有効な返済や相殺があるため、削除できません。すべて取り消すと削除できます。</p> : (
             <>
               <p className="mb-3 text-sm text-muted">削除すると一覧から非表示になります（データは「削除済み」に残ります）。</p>
               <ConfirmButton label="削除する" message="この記録を削除します。よろしいですか？" confirmLabel="削除する" onConfirm={remove} busy={act.busy} />

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { GAS_LIMITS, parseTenths } from "../../lib/money-calc";
 import { ApiError } from "../errors";
+import { offsetsOfDebt } from "../money/offsets";
 import { api, json, readJson, requireSession } from "../http";
 import {
   addPayment, createDebt, deleteDebt, getDebt, getPartner, getGasSettings, getSummary, listDebts, putGasSettings,
@@ -104,8 +105,8 @@ export const createDebtHandler = api(async (req) => {
 export const getDebtHandler = api<IdCtx>(async (req, ctx) => {
   const s = await requireSession(req);
   const id = await idParam(ctx);
-  const [d, summary] = await Promise.all([getDebt(id), getSummary(s.user.id)]);
-  return json({ ...d, me: { id: s.user.id, nickname: s.user.nickname }, moneyVersion: summary.version });
+  const [d, summary, offsets] = await Promise.all([getDebt(id), getSummary(s.user.id), offsetsOfDebt(id)]);
+  return json({ ...d, offsets, me: { id: s.user.id, nickname: s.user.nickname }, moneyVersion: summary.version });
 });
 
 export const updateDebtHandler = api<IdCtx>(async (req, ctx) => {

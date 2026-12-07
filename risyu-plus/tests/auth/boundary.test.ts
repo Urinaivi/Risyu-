@@ -24,3 +24,13 @@ describe("ブラウザ側のコードにサーバー専用のものを混ぜな�
     }
   });
 });
+
+describe("入れ子の label を避ける（ラジオボタンの選択が別の選択肢に飛ぶ不具合の再発防止）", () => {
+  it("選択肢を並べる SidePicker は、必ず <Field group> の中に置く", () => {
+    const text = readFileSync("src/components/money/entry-forms.tsx", "utf8");
+    const chunks = text.split("<Field").slice(1);
+    const withPicker = chunks.filter((c) => c.includes("<SidePicker"));
+    expect(withPicker.length).toBeGreaterThanOrEqual(4);
+    for (const c of withPicker) expect(c.startsWith(" group"), c.slice(0, 60)).toBe(true);
+  });
+});

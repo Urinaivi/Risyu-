@@ -98,7 +98,7 @@ export function ManualForm({ me, partner, submitLabel, busy, error, onSubmit, in
     <form onSubmit={submit}>
       <ErrorText message={localError ?? error} />
       <CommonFields {...{ title, setTitle, memo, setMemo, date, setDate }} />
-      <Field label="支払う人（これからお金を払う人）" hint={`選んだ人の「未支払い」に追加されます。受け取る側（会計者）は ${nameOf(accountantSide, me, partner)} です`}>
+      <Field group label="支払う人（これからお金を払う人）" hint={`選んだ人の「未支払い」に追加されます。受け取る側（会計者）は ${nameOf(accountantSide, me, partner)} です`}>
         <SidePicker name="debtorSide" value={debtorSide} onChange={setDebtorSide} me={me} partner={partner} />
       </Field>
       <Field label="支払総額（円）">
@@ -161,13 +161,13 @@ export function GasForm({ me, partner, submitLabel, busy, error, onSubmit, initi
     <form onSubmit={submit}>
       <ErrorText message={localError ?? error} />
       <CommonFields {...{ title, setTitle, memo, setMemo, date, setDate }} />
-      <Field label="会計者（ガソリン代を払った人）">
+      <Field group label="会計者（ガソリン代を払った人）">
         <SidePicker name="accountantSide" value={accountantSide} onChange={setAccountantSide} me={me} partner={partner} />
       </Field>
       <Field label="距離（km）" hint="小数第1位まで"><input inputMode="decimal" value={distance} onChange={(e) => setDistance(e.target.value)} required className={inputClass} /></Field>
       <Field label="燃費（km/L）" hint="小数第1位まで"><input inputMode="decimal" value={efficiency} onChange={(e) => setEfficiency(e.target.value)} required className={inputClass} /></Field>
       <Field label="単価（円/L）" hint="小数第1位まで"><input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} required className={inputClass} /></Field>
-      <Field label="端数（1円）を負担する人" hint="総額が奇数のとき、負担する人が多く出します">
+      <Field group label="端数（1円）を負担する人" hint="総額が奇数のとき、負担する人が多く出します">
         <SidePicker name="bearer" value={bearer === "accountant" ? "me" : "partner"} onChange={(s) => setBearer(s === "me" ? "accountant" : "other")} me={me} partner={partner}
           labels={[`会計者（${(accountantSide === "me" ? me : partner).nickname}）`, `もう一人（${(otherSide === "me" ? me : partner).nickname}）`]} />
       </Field>
@@ -222,7 +222,7 @@ export function SplitForm({ me, partner, submitLabel, busy, error, onSubmit, ini
       <Field label={`${partner.nickname}の会計額（円）`} hint="相手が払った合計。払っていなければ0">
         <input inputMode="numeric" value={theirs} onChange={(e) => setTheirs(e.target.value)} className={inputClass} />
       </Field>
-      <Field label="端数（1円）を負担する人" hint="合計が奇数のとき、負担する人が多く出します">
+      <Field group label="端数（1円）を負担する人" hint="合計が奇数のとき、負担する人が多く出します">
         <SidePicker name="bearerSide" value={bearerSide} onChange={setBearerSide} me={me} partner={partner} />
       </Field>
       <div className="mb-4 rounded-xl bg-accent-soft/50 p-3 text-sm" aria-live="polite">

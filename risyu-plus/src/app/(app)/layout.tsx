@@ -11,10 +11,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <CsrfProvider token={current.csrfToken}>
       <header className="border-b border-border bg-surface">
-        <nav className="mx-auto flex max-w-2xl items-center justify-between px-4 py-3">
-          <Link href="/home" className="font-semibold text-primary">Risyu+</Link>
-          <div className="flex items-center gap-4 text-sm">
+        <nav className="mx-auto flex max-w-2xl items-center justify-between gap-2 px-3 py-3">
+          <Link href="/home" className="shrink-0 font-semibold text-primary">Risyu+</Link>
+          <div className="flex items-center gap-2.5 whitespace-nowrap text-[13px] sm:gap-4 sm:text-sm">
             <Link href="/home" className="py-2">ホーム</Link>
+            <Link href="/calendar" className="py-2">カレンダー</Link>
+            <Link href="/wishes" className="py-2">ほしい</Link>
             <Link href="/money" className="py-2">お金</Link>
             <Link href="/mypage" className="py-2">マイページ</Link>
           </div>

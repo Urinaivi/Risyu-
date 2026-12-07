@@ -37,10 +37,13 @@ export type Tx = {
   query: <T extends QueryResultRow = QueryResultRow>(text: string, params?: unknown[]) => Promise<T[]>;
 };
 
-export async function withTx<R>(fn: (tx: Tx) => Promise<R>): Promise<R> {
+export async function withTx<R>(
+  fn: (tx: Tx) => Promise<R>,
+  opts: { repeatableRead?: boolean } = {},
+): Promise<R> {
   const client: PoolClient = await getPool().connect();
   try {
-    await client.query("begin");
+    await client.query(opts.repeatableRead ? "begin isolation level repeatable read" : "begin");
     const tx: Tx = {
       query: async <T extends QueryResultRow = QueryResultRow>(text: string, params: unknown[] = []) =>
         (await client.query<T>(text, params)).rows,

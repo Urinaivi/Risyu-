@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
 export function Card({ title, children }: { title?: string; children: ReactNode }) {
@@ -11,7 +11,18 @@ export function Card({ title, children }: { title?: string; children: ReactNode 
   );
 }
 
-export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+export function Field({ label, hint, children, group }: { label: string; hint?: string; children: ReactNode; group?: boolean }) {
+  const id = useId();
+  // ラジオボタンなど、複数の選択肢を含む欄は label で包まない（入れ子の label だと、押した選択肢が正しく選ばれない）
+  if (group) {
+    return (
+      <div role="group" aria-labelledby={id} className="mb-4 block">
+        <span id={id} className="mb-1 block text-sm font-medium">{label}</span>
+        {children}
+        {hint && <span className="mt-1 block text-xs text-muted">{hint}</span>}
+      </div>
+    );
+  }
   return (
     <label className="mb-4 block">
       <span className="mb-1 block text-sm font-medium">{label}</span>

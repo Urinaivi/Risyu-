@@ -50,6 +50,11 @@ export function MoneyList() {
           <Link href="/money/split" className="flex min-h-12 items-center justify-center rounded-xl bg-primary px-2 py-3 font-semibold text-primary-text">割り勘</Link>
         </div>
       )}
+      {s && s.owedToMe > 0 && s.iOwe > 0 && (
+        <Link href="/money/offset" className="flex min-h-12 items-center justify-center rounded-xl border border-accent-strong bg-accent-soft px-4 text-center text-base font-semibold">
+          互いの未精算を相殺する
+        </Link>
+      )}
       {s?.partnerExists === false && <p className="rounded-xl bg-accent-soft px-3 py-2 text-sm">相手がまだ登録されていないため、記録を追加できません。</p>}
 
       <div role="tablist" className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-surface p-1 text-sm">
@@ -81,6 +86,7 @@ export function MoneyList() {
           ))}
         </ul>
       )}
+      <p className="text-center text-sm"><Link href="/money/offsets" className="text-accent-strong underline">相殺の履歴</Link></p>
       {data?.truncated && <p className="text-center text-xs text-muted">新しい500件までを表示しています。</p>}
     </div>
   );

@@ -73,7 +73,7 @@ export function EditEntry({ id }: { id: string }) {
     <div className="flex flex-col gap-4">
       <Link href={`/money/${id}`} className="text-sm text-accent-strong underline">← 記録へ戻る</Link>
       <Card title="記録を編集">
-        {d.hasHistory && <p className="mb-4 text-sm text-muted">返済の履歴があるため、項目名とメモだけ編集できます。金額などを変えるには、先に返済をすべて取り消してください。</p>}
+        {d.hasHistory && <p className="mb-4 text-sm text-muted">返済や相殺の履歴があるため、項目名とメモだけ編集できます。金額などを変えるには、先に返済と相殺をすべて取り消してください。</p>}
         {body}
       </Card>
     </div>

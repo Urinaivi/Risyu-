@@ -3,6 +3,9 @@ import { randomUUID } from "node:crypto";
 import { migrate } from "../../scripts/migrate.mjs";
 import * as auth from "@/server/api/auth";
 import * as money from "@/server/api/money";
+import * as offsets from "@/server/api/offsets";
+import * as cal from "@/server/api/calendar";
+import * as wishes from "@/server/api/wishes";
 import { closePool } from "@/server/db";
 import { createTestDatabase, type TestDatabase } from "../db/helpers";
 
@@ -61,11 +64,26 @@ export async function bootstrap(): Promise<Harness> {
     if (m) return method === "GET" ? money.getDebtHandler : method === "PATCH" ? money.updateDebtHandler : money.deleteDebtHandler;
     if (pay) return money.addPaymentHandler;
     if (vd) return money.voidPaymentHandler;
+    if (path === "/api/offsets") return method === "GET" ? offsets.offsetListHandler : offsets.offsetExecuteHandler;
+    if (path === "/api/offsets/preview") return offsets.offsetPreviewHandler;
+    if (/^\/api\/offsets\/[^/]+\/reversals\/preview$/.test(path)) return offsets.reversalPreviewHandler;
+    if (/^\/api\/offsets\/[^/]+\/reversals$/.test(path)) return offsets.reversalExecuteHandler;
+    if (/^\/api\/offsets\/[^/]+$/.test(path)) return offsets.offsetDetailHandler;
+    if (path === "/api/wishes") return method === "GET" ? wishes.wishListHandler : wishes.wishCreateHandler;
+    if (/^\/api\/wishes\/[^/]+$/.test(path)) return method === "GET" ? wishes.wishGetHandler : method === "PATCH" ? wishes.wishUpdateHandler : wishes.wishDeleteHandler;
+    if (path === "/api/calendar") return cal.calendarHandler;
+    if (path === "/api/cycle") return cal.cycleHandler;
+    if (path === "/api/memos") return cal.memoCreateHandler;
+    if (/^\/api\/memos\/[^/]+$/.test(path)) return method === "PATCH" ? cal.memoUpdateHandler : cal.memoDeleteHandler;
+    if (path === "/api/periods") return cal.periodCreateHandler;
+    if (/^\/api\/periods\/[^/]+$/.test(path)) return method === "PATCH" ? cal.periodUpdateHandler : cal.periodDeleteHandler;
+    if (path === "/api/spotting") return cal.spottingCreateHandler;
+    if (/^\/api\/spotting\/[^/]+$/.test(path)) return cal.spottingDeleteHandler;
     if (path === "/api/gas-settings") return method === "GET" ? money.getGasSettingsHandler : money.putGasSettingsHandler;
     throw new Error("unknown route " + path);
   };
   const call: Harness["call"] = async (u, method, path, body, opts = {}) => {
-    const id = (path.match(/\/(?:debts|payments)\/([0-9a-f-]{36})/) ?? [])[1];
+    const id = (path.match(/\/(?:debts|payments|offsets|memos|periods|spotting|wishes)\/([^/?]+)/) ?? [])[1];
     const res = await route(method, path.split("?")[0])(mkReq(method, path, u, body, opts), id ? { params: Promise.resolve({ id }) } : undefined);
     return { status: res.status, body: await res.json().catch(() => null) };
   };
