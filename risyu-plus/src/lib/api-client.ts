@@ -3,19 +3,29 @@ let csrfToken: string | null = null;
 export function setCsrfToken(t: string | null) { csrfToken = t; }
 
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number; message: string };
+export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+export function newIdempotencyKey(): string {
+  return globalThis.crypto.randomUUID();
+}
 
 export async function callApi<T = Record<string, unknown>>(
-  method: "GET" | "POST" | "DELETE",
+  method: Method,
   path: string,
   body?: unknown,
+  opts: { idempotencyKey?: string } = {},
 ): Promise<ApiResult<T>> {
   try {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers["Content-Type"] = "application/json";
     if (method !== "GET" && csrfToken) headers["X-CSRF-Token"] = csrfToken;
+    if (opts.idempotencyKey) headers["Idempotency-Key"] = opts.idempotencyKey;
     const res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: "same-origin" });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) return { ok: false, status: res.status, message: data?.error?.message ?? "うまく処理できませんでした" };
+    if (!res.ok) {
+      if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/api/auth/")) window.location.replace("/login");
+      return { ok: false, status: res.status, message: data?.error?.message ?? "うまく処理できませんでした" };
+    }
     if (typeof data?.csrfToken === "string") csrfToken = data.csrfToken;
     return { ok: true, data: data as T };
   } catch {

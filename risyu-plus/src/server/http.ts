@@ -79,10 +79,12 @@ export async function requireSession(
 }
 
 /** 例外を、画面に出してよい形のレスポンスへ変換する */
-export function api(handler: (req: Request) => Promise<Response>): (req: Request) => Promise<Response> {
-  return async (req) => {
+export function api<C = unknown>(
+  handler: (req: Request, ctx: C) => Promise<Response>,
+): (req: Request, ctx?: C) => Promise<Response> {
+  return async (req, ctx) => {
     try {
-      return await handler(req);
+      return await handler(req, ctx as C);
     } catch (err) {
       if (err instanceof ApiError) {
         const extra: Record<string, string> = {};

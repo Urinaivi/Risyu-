@@ -15,6 +15,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <Link href="/home" className="font-semibold text-primary">Risyu+</Link>
           <div className="flex items-center gap-4 text-sm">
             <Link href="/home" className="py-2">ホーム</Link>
+            <Link href="/money" className="py-2">お金</Link>
             <Link href="/mypage" className="py-2">マイページ</Link>
           </div>
         </nav>

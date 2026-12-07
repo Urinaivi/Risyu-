@@ -1,3 +1,5 @@
+"use client";
+import { useState } from "react";
 import type { ReactNode } from "react";
 
 export function Card({ title, children }: { title?: string; children: ReactNode }) {
@@ -47,5 +49,22 @@ export function Shell({ children }: { children: ReactNode }) {
       <h1 className="text-center text-2xl font-semibold text-primary">Risyu+</h1>
       {children}
     </main>
+  );
+}
+
+/** 押すと確認が出る、2段階のボタン（重要な操作用） */
+export function ConfirmButton({ label, message, confirmLabel, onConfirm, busy, variant = "danger" }: {
+  label: string; message: string; confirmLabel: string; onConfirm: () => void; busy?: boolean; variant?: "primary" | "ghost" | "danger";
+}) {
+  const [open, setOpen] = useState(false);
+  if (!open) return <Button type="button" variant={variant === "danger" ? "ghost" : variant} onClick={() => setOpen(true)} busy={busy}>{label}</Button>;
+  return (
+    <div role="alertdialog" aria-label={label} className="rounded-xl border border-accent bg-accent-soft/60 p-3">
+      <p className="mb-3 text-sm">{message}</p>
+      <div className="grid grid-cols-2 gap-2">
+        <Button type="button" variant="ghost" onClick={() => setOpen(false)}>やめる</Button>
+        <Button type="button" variant={variant} busy={busy} onClick={() => { setOpen(false); onConfirm(); }}>{confirmLabel}</Button>
+      </div>
+    </div>
   );
 }

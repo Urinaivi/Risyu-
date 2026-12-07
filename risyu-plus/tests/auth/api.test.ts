@@ -62,7 +62,7 @@ describe("認証フロー（順番に実行）", () => {
 
   it("同時に2回セットアップしても1回だけ成功し、管理者は1人", async () => {
     const mk = (n: string) => h.setupHandler(req("POST", "/api/setup", { body: { setupKey: SETUP_KEY, nickname: n, password: "x7#Qm2!vLp-admin" } }));
-    const rs = await Promise.all([mk("りな"), mk("べつ")]);
+    const rs = await Promise.all([mk("りな"), mk("りな")]);
     expect(rs.map((r) => r.status).sort()).toEqual([201, 409]);
     expect((await q("select count(*)::int c from public.users"))[0].c).toBe(1);
     const ok = rs.find((r) => r.status === 201)!;

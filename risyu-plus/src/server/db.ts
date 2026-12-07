@@ -16,6 +16,10 @@ function getPool(): Pool {
       connectionTimeoutMillis: 10_000,
       ssl: local ? undefined : { rejectUnauthorized: false },
     });
+    // 待機中の接続がサーバー側から切られても、アプリ全体が落ちないようにする
+    pool.on("error", (err: Error & { code?: string }) => {
+      console.error("db pool error:", err.name, err.code ?? "");
+    });
     poolUrl = url;
   }
   return pool;
