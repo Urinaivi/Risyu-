@@ -58,7 +58,7 @@ export function OffsetConfirm() {
             <p className="mb-3 text-sm">互いの未精算を打ち消します。<strong>相殺額：{formatYen(p.amount!)}</strong>（古い記録から順に割り当てます）</p>
             <ul className="mb-4 flex flex-col gap-2">
               {p.lines!.map((l) => (
-                <li key={l.debtId} className="rounded-xl border border-border bg-white p-3 text-sm">
+                <li key={l.debtId} className="rounded-xl border border-border bg-field p-3 text-sm">
                   <p className="font-semibold">{l.title}</p>
                   <p className="text-xs text-muted">{formatDate(l.occurredOn)} ・ 会計者 {l.paidByName} ・ 返す人 {l.debtorName}</p>
                   <p>残額 {formatYen(l.remaining)} → <strong>{formatYen(l.after)}</strong>（相殺 {formatYen(l.allocate)}）</p>
@@ -102,7 +102,7 @@ export function OffsetList() {
         <ul className="flex flex-col gap-2">
           {items?.map((o) => (
             <li key={o.id}>
-              <Link href={`/money/offsets/${o.id}`} className="block rounded-xl border border-border bg-white p-3 text-sm">
+              <Link href={`/money/offsets/${o.id}`} className="block rounded-xl border border-border bg-field p-3 text-sm">
                 <div className="flex items-start justify-between gap-2">
                   <strong>{formatYen(o.amount)}</strong>
                   <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs">{STATUS[o.status]}</span>
@@ -179,7 +179,7 @@ export function OffsetDetail({ id }: { id: string }) {
         <ErrorText message={submitError} />
         <ul className="flex flex-col gap-2">
           {d.allocations.map((a) => (
-            <li key={a.allocationId} className="rounded-xl border border-border bg-white p-3 text-sm">
+            <li key={a.allocationId} className="rounded-xl border border-border bg-field p-3 text-sm">
               <Link href={`/money/${a.debtId}`} className="font-semibold underline">{a.title}</Link>
               <p className="text-xs text-muted">{formatDate(a.occurredOn)} ・ 会計者 {a.paidByName} ・ 返す人 {a.debtorName}</p>
               <p>相殺 {formatYen(a.allocated)}{a.reversed > 0 && <>（取り消し {formatYen(a.reversed)} ／ 有効 {formatYen(a.valid)}）</>}</p>
@@ -209,7 +209,7 @@ export function OffsetDetail({ id }: { id: string }) {
           </p>
           <ul className="mb-4 flex flex-col gap-2">
             {rev.preview.lines.map((l) => (
-              <li key={l.debtId} className="rounded-xl border border-border bg-white p-3 text-sm">
+              <li key={l.debtId} className="rounded-xl border border-border bg-field p-3 text-sm">
                 <p className="font-semibold">{l.title}（返す人 {l.debtorName}）</p>
                 <p>残額 {formatYen(l.remainingBefore)} → <strong>{formatYen(l.remainingAfter)}</strong>（{formatYen(l.amount)} 戻る）</p>
               </li>
@@ -226,7 +226,7 @@ export function OffsetDetail({ id }: { id: string }) {
         <Card title="取り消しの履歴">
           <ul className="flex flex-col gap-2">
             {d.reversals.map((r) => (
-              <li key={r.id} className="rounded-xl border border-border bg-white p-3 text-sm">
+              <li key={r.id} className="rounded-xl border border-border bg-field p-3 text-sm">
                 <p><strong>{formatYen(r.amount)}</strong> を取り消し <span className="text-xs text-muted">{fmtDateTime(r.executedAt)} ・ {r.executedByName}</span></p>
                 <p className="text-xs text-muted">{r.lines.map((l) => `${l.title} ${formatYen(l.amount)}`).join(" / ")}</p>
               </li>

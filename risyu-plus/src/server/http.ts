@@ -41,12 +41,12 @@ export function assertSameOrigin(req: Request): void {
 
 const MAX_BODY = 10_000;
 
-export async function readJson<S extends z.ZodType>(req: Request, schema: S): Promise<z.infer<S>> {
+export async function readJson<S extends z.ZodType>(req: Request, schema: S, maxBody = MAX_BODY): Promise<z.infer<S>> {
   const type = req.headers.get("content-type") ?? "";
   if (!type.toLowerCase().startsWith("application/json"))
     throw new ApiError("bad_request", "リクエストの形式が正しくありません");
   const text = await req.text();
-  if (text.length > MAX_BODY) throw new ApiError("bad_request", "送信内容が大きすぎます");
+  if (text.length > maxBody) throw new ApiError("bad_request", "送信内容が大きすぎます");
   let raw: unknown;
   try {
     raw = JSON.parse(text);

@@ -29,7 +29,7 @@ function SidePicker({ name, value, onChange, me, partner, labels }: {
   return (
     <div className="grid grid-cols-2 gap-2" role="radiogroup">
       {(["me", "partner"] as const).map((s, i) => (
-        <label key={s} className={`flex min-h-12 cursor-pointer items-center justify-center rounded-xl border px-2 py-2 text-center text-sm ${value === s ? "border-accent-strong bg-accent-soft font-semibold" : "border-border bg-white"}`}>
+        <label key={s} className={`flex min-h-12 cursor-pointer items-center justify-center rounded-xl border px-2 py-2 text-center text-sm ${value === s ? "border-accent-strong bg-accent-soft font-semibold" : "border-border bg-field"}`}>
           <input type="radio" name={name} value={s} checked={value === s} onChange={() => onChange(s)} className="sr-only" />
           {labels ? labels[i] : nameOf(s, me, partner)}
         </label>
@@ -111,7 +111,7 @@ export function ManualForm({ me, partner, submitLabel, busy, error, onSubmit, in
         <p className="mb-2">総額を半分にする（奇数のときの端数）</p>
         <div className="mb-2 grid grid-cols-2 gap-2">
           {([["accountant", "会計者が負担"], ["debtor", "支払う人が負担"]] as const).map(([v, label]) => (
-            <label key={v} className={`flex min-h-11 cursor-pointer items-center justify-center rounded-xl border px-2 text-center ${halfBearer === v ? "border-accent-strong bg-white font-semibold" : "border-border bg-white"}`}>
+            <label key={v} className={`flex min-h-11 cursor-pointer items-center justify-center rounded-xl border px-2 text-center ${halfBearer === v ? "border-accent-strong bg-field font-semibold" : "border-border bg-field"}`}>
               <input type="radio" name="halfBearer" checked={halfBearer === v} onChange={() => setHalfBearer(v)} className="sr-only" />{label}
             </label>
           ))}

@@ -6,6 +6,9 @@ import * as money from "@/server/api/money";
 import * as offsets from "@/server/api/offsets";
 import * as cal from "@/server/api/calendar";
 import * as wishes from "@/server/api/wishes";
+import * as letters from "@/server/api/letters";
+import * as home from "@/server/api/home";
+import * as meApi from "@/server/api/me";
 import { closePool } from "@/server/db";
 import { createTestDatabase, type TestDatabase } from "../db/helpers";
 
@@ -71,6 +74,16 @@ export async function bootstrap(): Promise<Harness> {
     if (/^\/api\/offsets\/[^/]+$/.test(path)) return offsets.offsetDetailHandler;
     if (path === "/api/wishes") return method === "GET" ? wishes.wishListHandler : wishes.wishCreateHandler;
     if (/^\/api\/wishes\/[^/]+$/.test(path)) return method === "GET" ? wishes.wishGetHandler : method === "PATCH" ? wishes.wishUpdateHandler : wishes.wishDeleteHandler;
+    if (path === "/api/letters") return method === "GET" ? letters.letterListHandler : letters.letterCreateHandler;
+    if (path === "/api/letters/counts") return letters.letterCountsHandler;
+    if (path === "/api/letters/resolutions/seen") return letters.resolutionsSeenHandler;
+    const la = path.match(/^\/api\/letters\/[^/]+\/(read|resolve|unresolve|hide)$/);
+    if (la) return { read: letters.letterReadHandler, resolve: letters.letterResolveHandler, unresolve: letters.letterUnresolveHandler, hide: letters.letterHideHandler }[la[1] as "read"];
+    if (/^\/api\/letters\/[^/]+$/.test(path)) return letters.letterGetHandler;
+    if (path === "/api/me/profile") return method === "GET" ? meApi.profileGetHandler : meApi.profileUpdateHandler;
+    if (path === "/api/me/password") return meApi.passwordHandler;
+    if (path === "/api/me/settings") return meApi.settingsHandler;
+    if (path === "/api/home") return home.homeHandler;
     if (path === "/api/calendar") return cal.calendarHandler;
     if (path === "/api/cycle") return cal.cycleHandler;
     if (path === "/api/memos") return cal.memoCreateHandler;
@@ -83,7 +96,7 @@ export async function bootstrap(): Promise<Harness> {
     throw new Error("unknown route " + path);
   };
   const call: Harness["call"] = async (u, method, path, body, opts = {}) => {
-    const id = (path.match(/\/(?:debts|payments|offsets|memos|periods|spotting|wishes)\/([^/?]+)/) ?? [])[1];
+    const id = (path.match(/\/(?:debts|payments|offsets|memos|periods|spotting|wishes|letters)\/([^/?]+)/) ?? [])[1];
     const res = await route(method, path.split("?")[0])(mkReq(method, path, u, body, opts), id ? { params: Promise.resolve({ id }) } : undefined);
     return { status: res.status, body: await res.json().catch(() => null) };
   };

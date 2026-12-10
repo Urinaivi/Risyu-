@@ -126,7 +126,7 @@ export function DebtDetail({ id }: { id: string }) {
         {payments.length === 0 ? <p className="text-sm text-muted">返済はまだありません。</p> : (
           <ul className="flex flex-col gap-3">
             {payments.map((p) => (
-              <li key={p.id} className={`rounded-xl border border-border p-3 text-sm ${p.voidedAt ? "bg-bg text-muted" : "bg-white"}`}>
+              <li key={p.id} className={`rounded-xl border border-border p-3 text-sm ${p.voidedAt ? "bg-bg text-muted" : "bg-field"}`}>
                 <div className="flex items-start justify-between gap-2">
                   <span className={p.voidedAt ? "line-through" : "font-semibold"}>{formatYen(p.amount)}</span>
                   <span className="text-xs">{formatDate(p.paidOn)}</span>
@@ -146,7 +146,7 @@ export function DebtDetail({ id }: { id: string }) {
           <ul className="flex flex-col gap-2">
             {data.offsets.map((o) => (
               <li key={o.offsetId + o.executedAt}>
-                <Link href={`/money/offsets/${o.offsetId}`} className="block rounded-xl border border-border bg-white p-3 text-sm">
+                <Link href={`/money/offsets/${o.offsetId}`} className="block rounded-xl border border-border bg-field p-3 text-sm">
                   相殺 {formatYen(o.allocated)}{o.valid !== o.allocated && <span className="text-muted">（有効 {formatYen(o.valid)}）</span>}
                   <span className="ml-2 text-xs text-muted">{new Date(o.executedAt).toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo" })}</span>
                 </Link>

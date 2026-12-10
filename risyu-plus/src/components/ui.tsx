@@ -33,7 +33,7 @@ export function Field({ label, hint, children, group }: { label: string; hint?: 
 }
 
 export const inputClass =
-  "w-full rounded-xl border border-border bg-white px-3 py-3 text-base outline-none focus:border-accent-strong focus:ring-2 focus:ring-accent-soft";
+  "w-full rounded-xl border border-border bg-field px-3 py-3 text-base outline-none focus:border-accent-strong focus:ring-2 focus:ring-accent-soft";
 
 export function Button({ children, busy, variant = "primary", ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { busy?: boolean; variant?: "primary" | "ghost" | "danger" }) {
   const styles = {

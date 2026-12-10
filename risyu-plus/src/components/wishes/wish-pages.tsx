@@ -174,7 +174,7 @@ function WishForm({ initial, categories, submitLabel, busy, error, onSubmit }: {
       <Field label="ほしい度" group>
         <div className="grid grid-cols-5 gap-1">
           {[1, 2, 3, 4, 5].map((n) => (
-            <label key={n} className={`flex min-h-12 cursor-pointer items-center justify-center rounded-xl border text-sm ${f.rating === n ? "border-primary bg-accent-soft font-semibold" : "border-border bg-white"}`}>
+            <label key={n} className={`flex min-h-12 cursor-pointer items-center justify-center rounded-xl border text-sm ${f.rating === n ? "border-primary bg-accent-soft font-semibold" : "border-border bg-field"}`}>
               <input type="radio" name="rating" className="sr-only" checked={f.rating === n} onChange={() => set("rating", n)} />
               <span aria-label={`${n}`}>★{n}</span>
             </label>
@@ -306,7 +306,7 @@ export function WishDetail({ id }: { id: string }) {
             <dt className="text-muted">商品ページ</dt>
             <dd className="break-all">{w.productUrl ? <a href={w.productUrl} target="_blank" rel="noopener noreferrer" className="text-accent-strong underline">開く（外部サイト）</a> : "未入力"}</dd>
           </dl>
-          {w.memo && <p className="mt-3 whitespace-pre-wrap break-words rounded-xl bg-white p-3 text-sm">{w.memo}</p>}
+          {w.memo && <p className="mt-3 whitespace-pre-wrap break-words rounded-xl bg-field p-3 text-sm">{w.memo}</p>}
         </Card>
       )}
       {!editing && (w.mine ? (

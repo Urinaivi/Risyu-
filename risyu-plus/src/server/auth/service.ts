@@ -222,7 +222,7 @@ export async function recoverWithKey(
 }
 
 // ---------- 管理者の操作（現在のパスワードの再入力が必要） ----------
-async function assertAdminPassword(user: AuthUser, password: string): Promise<void> {
+export async function assertCurrentPassword(user: AuthUser, password: string): Promise<void> {
   const buckets = [LIMITS.sensitiveUser(user.id)];
   await assertNotLocked(buckets);
   const rows = await query<{ password_hash: string }>(`select password_hash from public.users where id = $1`, [
@@ -251,7 +251,7 @@ export async function getInviteInfo(): Promise<InviteInfo> {
 
 export async function createInvite(admin: AuthUser, password: string): Promise<{ code: string; expiresAt: string }> {
   if (admin.role !== "admin") throw new ApiError("forbidden", "この操作は管理者だけができます");
-  await assertAdminPassword(admin, password);
+  await assertCurrentPassword(admin, password);
   const code = generateInviteCode();
   const codeHash = hmacHex(getEnv().appSecret, "invite", normalizeCode(code));
   try {
@@ -281,7 +281,7 @@ export async function revokeInvite(admin: AuthUser): Promise<void> {
 
 export async function rotateRecoveryKey(admin: AuthUser, password: string): Promise<{ recoveryKey: string }> {
   if (admin.role !== "admin") throw new ApiError("forbidden", "この操作は管理者だけができます");
-  await assertAdminPassword(admin, password);
+  await assertCurrentPassword(admin, password);
   const recoveryKey = generateRecoveryKey();
   const keyHash = await hashSecret(normalizeCode(recoveryKey));
   await query(`update public.recovery_credentials set key_hash = $1 where user_id = $2`, [keyHash, admin.id]);

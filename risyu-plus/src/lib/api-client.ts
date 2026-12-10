@@ -15,6 +15,10 @@ export async function callApi<T = Record<string, unknown>>(
   body?: unknown,
   opts: { idempotencyKey?: string } = {},
 ): Promise<ApiResult<T>> {
+  // オフライン中は、保存などの変更操作を送らない（通信が戻っても自動では送らない）
+  if (method !== "GET" && typeof navigator !== "undefined" && navigator.onLine === false) {
+    return { ok: false, status: 0, message: "オフラインのため保存できません。通信が戻ってから、もう一度お試しください" };
+  }
   try {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers["Content-Type"] = "application/json";

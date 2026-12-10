@@ -9,7 +9,7 @@ export function RecoveryKeyView({ recoveryKey, onDone, doneLabel }: { recoveryKe
   return (
     <div>
       <p className="mb-3 text-sm">パスワードを忘れたときに使う「復旧キー」です。<strong>この画面でしか表示されません。</strong>紙に書くなどして、安全な場所に保管してください。</p>
-      <p className="mb-3 select-all break-all rounded-xl border border-border bg-white px-3 py-4 text-center font-mono text-lg tracking-wider">{recoveryKey}</p>
+      <p className="mb-3 select-all break-all rounded-xl border border-border bg-field px-3 py-4 text-center font-mono text-lg tracking-wider">{recoveryKey}</p>
       <div className="mb-3">
         <Button variant="ghost" type="button" onClick={async () => { try { await navigator.clipboard.writeText(recoveryKey); setCopied(true); } catch { setCopied(false); } }}>
           {copied ? "コピーしました" : "コピーする"}

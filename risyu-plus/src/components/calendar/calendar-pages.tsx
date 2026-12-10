@@ -97,7 +97,7 @@ export function CalendarView() {
                   className={[
                     "relative flex min-h-14 flex-col items-center rounded-lg border p-1 text-sm",
                     inMonth ? "" : "opacity-40",
-                    period ? "bg-accent text-white" : pred.fertile ? "bg-ok/15" : "bg-white",
+                    period ? "bg-accent text-white" : pred.fertile ? "bg-ok/15" : "bg-field",
                     pred.period ? "border-2 border-dashed border-accent-strong" : "border-border",
                     d === today ? "ring-2 ring-primary" : "",
                     selected === d ? "outline outline-2 outline-offset-1 outline-accent-strong" : "",
@@ -174,7 +174,7 @@ function DayPanel({ day, data, onChanged, onClose }: { day: string; data: Calend
       {memos.length === 0 && <p className="mb-2 text-sm text-muted">メモはありません。</p>}
       <ul className="mb-3 flex flex-col gap-2">
         {memos.map((m) => (
-          <li key={m.id} className="rounded-xl border border-border bg-white p-3 text-sm">
+          <li key={m.id} className="rounded-xl border border-border bg-field p-3 text-sm">
             {editId === m.id ? (
               <>
                 <textarea className={inputClass} rows={2} value={editBody} onChange={(e) => setEditBody(e.target.value)} aria-label="メモの内容" />
@@ -297,7 +297,7 @@ export function CycleView() {
             </dl>
             {c.overdueDays > 0 && <p className="mt-2 text-sm font-medium">予定日を{c.overdueDays}日過ぎています。予測は自動では更新されません。</p>}
             {c.uncertain && (
-              <div className="mt-3 rounded-xl border border-border bg-white p-3 text-sm">
+              <div className="mt-3 rounded-xl border border-border bg-field p-3 text-sm">
                 <p className="font-medium">「？」の理由</p>
                 <ul className="ml-4 mt-1 list-disc">{c.uncertainReasons.map((r) => <li key={r}>{r}</li>)}</ul>
               </div>
@@ -386,7 +386,7 @@ function PeriodRow({ p, canEdit, today, onDone }: { p: Period; canEdit: boolean;
   const { busy, error, run } = useAction(onDone);
   const days = p.end ? diffDays(p.start, p.end) + 1 : null;
   return (
-    <li className="rounded-xl border border-border bg-white p-3 text-sm">
+    <li className="rounded-xl border border-border bg-field p-3 text-sm">
       <ErrorText message={error} />
       {editing ? (
         <>
@@ -417,7 +417,7 @@ function PeriodRow({ p, canEdit, today, onDone }: { p: Period; canEdit: boolean;
 function SpottingRow({ s, canEdit, onDone }: { s: Spotting; canEdit: boolean; onDone: () => void }) {
   const { busy, error, run } = useAction(onDone);
   return (
-    <li className="rounded-xl border border-border bg-white p-3 text-sm">
+    <li className="rounded-xl border border-border bg-field p-3 text-sm">
       <ErrorText message={error} />
       <p>{dayLabel(s.date)}</p>
       {canEdit && (
