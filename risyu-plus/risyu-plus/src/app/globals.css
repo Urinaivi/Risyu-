@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+/* Risyu+ のデザイン基本色：シンプル・上品・あたたかい */
+:root {
+  --bg: #faf6f0;
+  --surface: #fffdf9;
+  --border: #e8dfd3;
+  --text: #4a3b32;
+  --muted: #7a6859;
+  --primary: #7a5a48;
+  --primary-text: #ffffff;
+  --accent: #c98b8b;
+  --accent-strong: #9a5655;
+  --accent-soft: #f3e3e0;
+  --danger: #a63d3d;
+  --ok: #4f6b4a;
+  --field: #ffffff;
+}
+
+/* 表示設定「ダーク」：マイページで選ぶ。ログイン後の画面だけに適用する */
+[data-theme="dark"] {
+  --bg: #2a2220;
+  --surface: #352b28;
+  --border: #54463f;
+  --text: #f1e8e0;
+  --muted: #bdaea1;
+  --primary: #d9b8a4;
+  --primary-text: #2a2220;
+  --accent: #b97a7a;
+  --accent-strong: #e8aeac;
+  --accent-soft: #4d3736;
+  --danger: #f0a0a0;
+  --ok: #a3c29b;
+  --field: #241c1a;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-primary: var(--primary);
+  --color-primary-text: var(--primary-text);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-ok: var(--ok);
+  --color-field: var(--field);
+  --font-sans: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI",
+    "Yu Gothic", "Noto Sans JP", Meiryo, system-ui, sans-serif;
+}
+
+html {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  min-height: 100dvh;
+}

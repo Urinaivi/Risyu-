@@ -1,0 +1,108 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { randomUUID } from "node:crypto";
+import { migrate } from "../../scripts/migrate.mjs";
+import * as auth from "@/server/api/auth";
+import * as money from "@/server/api/money";
+import * as offsets from "@/server/api/offsets";
+import * as cal from "@/server/api/calendar";
+import * as wishes from "@/server/api/wishes";
+import * as letters from "@/server/api/letters";
+import * as home from "@/server/api/home";
+import * as meApi from "@/server/api/me";
+import { closePool } from "@/server/db";
+import { createTestDatabase, type TestDatabase } from "../db/helpers";
+
+const ORIGIN = "http://app.test";
+export const PW_ADMIN = "x7#Qm2!vLp-admin";
+export const PW_MEMBER = "k8#Wn3!xMq-boy";
+
+export type TestUser = { id: string; cookie: string; csrf: string; nickname: string };
+export type Harness = {
+  db: TestDatabase;
+  q: (sql: string, p?: unknown[]) => Promise<Record<string, any>[]>;
+  me: TestUser; // 管理者
+  partner: TestUser; // 彼氏
+  call: (u: TestUser, method: string, path: string, body?: unknown, opts?: { key?: string | null; origin?: string | null; csrf?: string | null; noCookie?: boolean }) => Promise<{ status: number; body: any }>;
+  close: () => Promise<void>;
+};
+
+function mkReq(method: string, path: string, u: TestUser | null, body: unknown, o: { key?: string | null; origin?: string | null; csrf?: string | null; noCookie?: boolean }): Request {
+  const h = new Headers({ host: "app.test", "x-real-ip": "10.0.0.1" });
+  if (o.origin !== null) h.set("origin", o.origin ?? ORIGIN);
+  if (body !== undefined) h.set("content-type", "application/json");
+  if (u && !o.noCookie) h.set("cookie", u.cookie);
+  if (u && o.csrf !== null) h.set("x-csrf-token", o.csrf ?? u.csrf);
+  if (o.key !== null && method !== "GET") h.set("idempotency-key", o.key ?? randomUUID());
+  return new Request(ORIGIN + path, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
+}
+
+export async function bootstrap(): Promise<Harness> {
+  const db = await createTestDatabase();
+  await migrate(db.url, { log: () => undefined });
+  Object.assign(process.env, { DATABASE_URL: db.url, SETUP_KEY: "setup-key-for-tests-1234", APP_SECRET: "test-secret-".padEnd(40, "x"), NODE_ENV: "test" });
+  delete process.env.APP_ORIGIN;
+  const q = async (sql: string, p?: unknown[]) => (await db.query(sql, p)).rows as Record<string, any>[];
+
+  const jreq = (method: string, path: string, body: unknown, cookie?: string, csrf?: string) => {
+    const h = new Headers({ host: "app.test", origin: ORIGIN, "x-real-ip": "10.0.0.9", "content-type": "application/json" });
+    if (cookie) h.set("cookie", cookie);
+    if (csrf) h.set("x-csrf-token", csrf);
+    return new Request(ORIGIN + path, { method, headers: h, body: JSON.stringify(body) });
+  };
+  const cookieOf = (r: Response) => (r.headers.get("set-cookie") ?? "").split(";")[0];
+
+  const s = await auth.setupHandler(jreq("POST", "/api/setup", { setupKey: "setup-key-for-tests-1234", nickname: "りな", password: PW_ADMIN }));
+  const sb = (await s.json()) as any;
+  const me: TestUser = { id: sb.user.id, cookie: cookieOf(s), csrf: sb.csrfToken, nickname: "りな" };
+  const inv = (await (await auth.inviteCreateHandler(jreq("POST", "/api/invites", { password: PW_ADMIN }, me.cookie, me.csrf))).json()) as any;
+  const j = await auth.joinHandler(jreq("POST", "/api/join", { inviteCode: inv.code, nickname: "かれ", password: PW_MEMBER }));
+  const jb = (await j.json()) as any;
+  const partner: TestUser = { id: jb.user.id, cookie: cookieOf(j), csrf: jb.csrfToken, nickname: "かれ" };
+
+  const route = (method: string, path: string): ((r: Request, c?: any) => Promise<Response>) => {
+    const m = path.match(/^\/api\/debts\/([^/]+)$/);
+    const pay = path.match(/^\/api\/debts\/([^/]+)\/payments$/);
+    const vd = path.match(/^\/api\/payments\/([^/]+)\/void$/);
+    if (path === "/api/debts") return method === "GET" ? money.listDebtsHandler : money.createDebtHandler;
+    if (m) return method === "GET" ? money.getDebtHandler : method === "PATCH" ? money.updateDebtHandler : money.deleteDebtHandler;
+    if (pay) return money.addPaymentHandler;
+    if (vd) return money.voidPaymentHandler;
+    if (path === "/api/offsets") return method === "GET" ? offsets.offsetListHandler : offsets.offsetExecuteHandler;
+    if (path === "/api/offsets/preview") return offsets.offsetPreviewHandler;
+    if (/^\/api\/offsets\/[^/]+\/reversals\/preview$/.test(path)) return offsets.reversalPreviewHandler;
+    if (/^\/api\/offsets\/[^/]+\/reversals$/.test(path)) return offsets.reversalExecuteHandler;
+    if (/^\/api\/offsets\/[^/]+$/.test(path)) return offsets.offsetDetailHandler;
+    if (path === "/api/wishes") return method === "GET" ? wishes.wishListHandler : wishes.wishCreateHandler;
+    if (/^\/api\/wishes\/[^/]+$/.test(path)) return method === "GET" ? wishes.wishGetHandler : method === "PATCH" ? wishes.wishUpdateHandler : wishes.wishDeleteHandler;
+    if (path === "/api/letters") return method === "GET" ? letters.letterListHandler : letters.letterCreateHandler;
+    if (path === "/api/letters/counts") return letters.letterCountsHandler;
+    if (path === "/api/letters/resolutions/seen") return letters.resolutionsSeenHandler;
+    const la = path.match(/^\/api\/letters\/[^/]+\/(read|resolve|unresolve|hide)$/);
+    if (la) return { read: letters.letterReadHandler, resolve: letters.letterResolveHandler, unresolve: letters.letterUnresolveHandler, hide: letters.letterHideHandler }[la[1] as "read"];
+    if (/^\/api\/letters\/[^/]+$/.test(path)) return letters.letterGetHandler;
+    if (path === "/api/me/profile") return method === "GET" ? meApi.profileGetHandler : meApi.profileUpdateHandler;
+    if (path === "/api/me/password") return meApi.passwordHandler;
+    if (path === "/api/me/settings") return meApi.settingsHandler;
+    if (path === "/api/home") return home.homeHandler;
+    if (path === "/api/calendar") return cal.calendarHandler;
+    if (path === "/api/cycle") return cal.cycleHandler;
+    if (path === "/api/memos") return cal.memoCreateHandler;
+    if (/^\/api\/memos\/[^/]+$/.test(path)) return method === "PATCH" ? cal.memoUpdateHandler : cal.memoDeleteHandler;
+    if (path === "/api/periods") return cal.periodCreateHandler;
+    if (/^\/api\/periods\/[^/]+$/.test(path)) return method === "PATCH" ? cal.periodUpdateHandler : cal.periodDeleteHandler;
+    if (path === "/api/spotting") return cal.spottingCreateHandler;
+    if (/^\/api\/spotting\/[^/]+$/.test(path)) return cal.spottingDeleteHandler;
+    if (path === "/api/gas-settings") return method === "GET" ? money.getGasSettingsHandler : money.putGasSettingsHandler;
+    throw new Error("unknown route " + path);
+  };
+  const call: Harness["call"] = async (u, method, path, body, opts = {}) => {
+    const id = (path.match(/\/(?:debts|payments|offsets|memos|periods|spotting|wishes|letters)\/([^/?]+)/) ?? [])[1];
+    const res = await route(method, path.split("?")[0])(mkReq(method, path, u, body, opts), id ? { params: Promise.resolve({ id }) } : undefined);
+    return { status: res.status, body: await res.json().catch(() => null) };
+  };
+  return { db, q, me, partner, call, close: async () => { await closePool(); await db.drop(); } };
+}
+
+export const manualEntry = (over: Record<string, unknown> = {}) => ({
+  kind: "manual", occurredOn: "2026-12-01", debtorSide: "partner", totalPaid: 3000, amount: 1500, ...over,
+});
