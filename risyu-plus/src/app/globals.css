@@ -14,6 +14,25 @@
   --accent-soft: #f3e3e0;
   --danger: #a63d3d;
   --ok: #4f6b4a;
+  --field: #ffffff;
+}
+
+/* 表示設定「ダーク」：マイページで選ぶ。ログイン後の画面だけに適用する */
+[data-theme="dark"] {
+  --bg: #2a2220;
+  --surface: #352b28;
+  --border: #54463f;
+  --text: #f1e8e0;
+  --muted: #bdaea1;
+  --primary: #d9b8a4;
+  --primary-text: #2a2220;
+  --accent: #b97a7a;
+  --accent-strong: #e8aeac;
+  --accent-soft: #4d3736;
+  --danger: #f0a0a0;
+  --ok: #a3c29b;
+  --field: #241c1a;
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -29,6 +48,7 @@
   --color-accent-soft: var(--accent-soft);
   --color-danger: var(--danger);
   --color-ok: var(--ok);
+  --color-field: var(--field);
   --font-sans: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI",
     "Yu Gothic", "Noto Sans JP", Meiryo, system-ui, sans-serif;
 }
