@@ -9,6 +9,7 @@ import * as wishes from "@/server/api/wishes";
 import * as letters from "@/server/api/letters";
 import * as home from "@/server/api/home";
 import * as meApi from "@/server/api/me";
+import * as backupApi from "@/server/api/backup";
 import { closePool } from "@/server/db";
 import { createTestDatabase, type TestDatabase } from "../db/helpers";
 
@@ -22,7 +23,7 @@ export type Harness = {
   q: (sql: string, p?: unknown[]) => Promise<Record<string, any>[]>;
   me: TestUser; // 管理者
   partner: TestUser; // 彼氏
-  call: (u: TestUser, method: string, path: string, body?: unknown, opts?: { key?: string | null; origin?: string | null; csrf?: string | null; noCookie?: boolean }) => Promise<{ status: number; body: any }>;
+  call: (u: TestUser, method: string, path: string, body?: unknown, opts?: { key?: string | null; origin?: string | null; csrf?: string | null; noCookie?: boolean }) => Promise<{ status: number; body: any; raw: Buffer; headers: Headers }>;
   close: () => Promise<void>;
 };
 
@@ -83,6 +84,8 @@ export async function bootstrap(): Promise<Harness> {
     if (path === "/api/me/profile") return method === "GET" ? meApi.profileGetHandler : meApi.profileUpdateHandler;
     if (path === "/api/me/password") return meApi.passwordHandler;
     if (path === "/api/me/settings") return meApi.settingsHandler;
+    if (path === "/api/recovery-key/rotate") return auth.recoveryRotateHandler;
+    if (path === "/api/backup/export") return backupApi.backupExportHandler;
     if (path === "/api/home") return home.homeHandler;
     if (path === "/api/calendar") return cal.calendarHandler;
     if (path === "/api/cycle") return cal.cycleHandler;
@@ -98,7 +101,10 @@ export async function bootstrap(): Promise<Harness> {
   const call: Harness["call"] = async (u, method, path, body, opts = {}) => {
     const id = (path.match(/\/(?:debts|payments|offsets|memos|periods|spotting|wishes|letters)\/([^/?]+)/) ?? [])[1];
     const res = await route(method, path.split("?")[0])(mkReq(method, path, u, body, opts), id ? { params: Promise.resolve({ id }) } : undefined);
-    return { status: res.status, body: await res.json().catch(() => null) };
+    const raw = Buffer.from(await res.arrayBuffer());
+    let parsed: any = null;
+    try { parsed = JSON.parse(raw.toString("utf8")); } catch { /* 暗号化ファイルなど、JSONでないもの */ }
+    return { status: res.status, body: parsed, raw, headers: res.headers };
   };
   return { db, q, me, partner, call, close: async () => { await closePool(); await db.drop(); } };
 }

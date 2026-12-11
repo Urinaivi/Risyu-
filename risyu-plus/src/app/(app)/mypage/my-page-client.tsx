@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { callApi } from "@/lib/api-client";
+import { callApi, downloadApi } from "@/lib/api-client";
 import { Button, Card, ErrorText, Field, inputClass } from "@/components/ui";
 import { RecoveryKeyView } from "@/components/recovery-key-view";
 
@@ -30,7 +30,7 @@ export function MyPageClient({ nickname, role }: { nickname: string; role: "admi
       <Card title="ログアウト">
         <Button variant="ghost" onClick={logout}>ログアウト</Button>
       </Card>
-      {role === "admin" && <><InviteCard /><RecoveryCard /></>}
+      {role === "admin" && <><InviteCard /><RecoveryCard /><BackupCard /></>}
     </div>
   );
 }
@@ -291,6 +291,53 @@ function RecoveryCard() {
           <Button type="submit" busy={busy}>復旧キーを作り直す</Button>
         </form>
       )}
+    </Card>
+  );
+}
+
+function BackupCard() {
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function exportBackup(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const fd = new FormData(form);
+    const password = String(fd.get("password"));
+    const passphrase = String(fd.get("passphrase"));
+    if (passphrase !== String(fd.get("passphrase2"))) { setError("バックアップ用のパスフレーズが、2回の入力で一致しません"); setDone(null); return; }
+    setBusy(true); setError(null); setDone(null);
+    const r = await downloadApi("/api/backup/export", { password, passphrase });
+    setBusy(false);
+    if (!r.ok) { setError(r.message); return; }
+    const url = URL.createObjectURL(r.blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = r.filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    form.reset();
+    setDone(r.filename);
+  }
+
+  return (
+    <Card title="バックアップを書き出す">
+      <p className="mb-2 text-sm text-muted">二人のデータを、暗号化したファイルとして保存します。Supabase の無料プランには自動バックアップがないため、ときどき書き出して、パソコンやクラウドなど別の場所に保管してください。</p>
+      <p className="mb-4 text-xs text-muted">パスワードやログイン情報は入りません。合言葉（パスフレーズ）は、このアプリには保存されません。忘れるとファイルを開けなくなるので、ログインのパスワードとは別のものを、安全な場所に控えてください。</p>
+      <ErrorText message={error} />
+      {done && <p role="status" className="mb-4 rounded-xl bg-accent-soft px-3 py-2 text-sm">「{done}」を書き出しました。ダウンロードの保存先を確認してください。</p>}
+      <form onSubmit={exportBackup}>
+        <Field label="バックアップ用のパスフレーズ" hint="12文字以上。ログインのパスワードとは別のものにしてください">
+          <input name="passphrase" type="password" autoComplete="new-password" minLength={12} required className={inputClass} />
+        </Field>
+        <Field label="パスフレーズをもう一度">
+          <input name="passphrase2" type="password" autoComplete="new-password" minLength={12} required className={inputClass} />
+        </Field>
+        <Field label="あなたのパスワード" hint="確認のため、もう一度入力してください">
+          <input name="password" type="password" autoComplete="current-password" required className={inputClass} />
+        </Field>
+        <Button type="submit" busy={busy}>暗号化して書き出す</Button>
+      </form>
     </Card>
   );
 }

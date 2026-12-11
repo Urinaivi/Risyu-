@@ -8,6 +8,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import pg from "pg";
+import { pgConfig } from "./db-ssl.mjs";
 
 const FILE_PATTERN = /^(\d{14})_([a-z0-9_]+)\.sql$/;
 const LOCK_KEY = 4_815_162_342; // 同時実行を防ぐためのロック番号
@@ -27,7 +28,7 @@ export async function migrate(connectionString, options = {}) {
     throw new Error("同じ番号のマイグレーションが複数あります");
   }
 
-  const client = new pg.Client({ connectionString });
+  const client = new pg.Client(pgConfig(connectionString));
   await client.connect();
   const applied = [];
   try {

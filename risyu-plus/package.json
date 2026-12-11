@@ -11,6 +11,8 @@
     "test": "vitest run",
     "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.mjs",
     "check": "npm run typecheck && npm run lint && npm test && npm run build",
+    "backup": "tsx --env-file-if-exists=.env.local scripts/backup.ts",
+    "restore": "tsx --env-file-if-exists=.env.local scripts/restore.ts",
     "reset-password": "tsx --env-file-if-exists=.env.local scripts/reset-password.ts"
   },
   "dependencies": {

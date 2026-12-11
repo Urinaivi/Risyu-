@@ -284,6 +284,11 @@ export async function rotateRecoveryKey(admin: AuthUser, password: string): Prom
   await assertCurrentPassword(admin, password);
   const recoveryKey = generateRecoveryKey();
   const keyHash = await hashSecret(normalizeCode(recoveryKey));
-  await query(`update public.recovery_credentials set key_hash = $1 where user_id = $2`, [keyHash, admin.id]);
+  // 復旧キーが1件もない状態（バックアップから復元した直後など）でも、新しく作れるようにする
+  await query(
+    `insert into public.recovery_credentials (user_id, key_hash) values ($1, $2)
+       on conflict (id) do update set user_id = excluded.user_id, key_hash = excluded.key_hash`,
+    [admin.id, keyHash],
+  );
   return { recoveryKey };
 }

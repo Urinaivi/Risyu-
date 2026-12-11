@@ -42,3 +42,10 @@ next-env.d.ts
 
 # 変数名だけを書いた見本は Git に含める
 !.env.example
+
+# バックアップファイル（暗号化されていても、Gitには入れない）
+/backups/
+*.risyubak
+
+# Supabase のSSL証明書（自分のPC用。秘密ではないが、リポジトリには入れない）
+/supabase-ca.crt

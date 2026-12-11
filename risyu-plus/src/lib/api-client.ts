@@ -36,3 +36,27 @@ export async function callApi<T = Record<string, unknown>>(
     return { ok: false, status: 0, message: "通信できませんでした。電波の状態を確認して、もう一度お試しください" };
   }
 }
+
+/** ファイルをダウンロードする API（バックアップの書き出し）用。成功したら中身と推奨ファイル名を返す */
+export async function downloadApi(
+  path: string,
+  body: unknown,
+): Promise<{ ok: true; blob: Blob; filename: string } | { ok: false; status: number; message: string }> {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return { ok: false, status: 0, message: "オフラインのため書き出せません。通信が戻ってから、もう一度お試しください" };
+  }
+  try {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (csrfToken) headers["X-CSRF-Token"] = csrfToken;
+    const res = await fetch(path, { method: "POST", headers, body: JSON.stringify(body), credentials: "same-origin" });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401 && typeof window !== "undefined") window.location.replace("/login");
+      return { ok: false, status: res.status, message: data?.error?.message ?? "うまく処理できませんでした" };
+    }
+    const filename = res.headers.get("X-Backup-Filename") ?? "risyu-backup.risyubak";
+    return { ok: true, blob: await res.blob(), filename };
+  } catch {
+    return { ok: false, status: 0, message: "通信できませんでした。電波の状態を確認して、もう一度お試しください" };
+  }
+}

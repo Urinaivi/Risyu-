@@ -7,6 +7,7 @@ import pg from "pg";
 import { generateRecoveryKey, normalizeCode } from "../src/server/auth/codes";
 import { checkPasswordPolicy, hashSecret } from "../src/server/auth/password";
 import { isLocalDatabase } from "./migrate.mjs";
+import { pgConfig } from "./db-ssl.mjs";
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -66,17 +67,24 @@ async function main() {
   const newKey = flag("new-recovery-key") ? generateRecoveryKey() : null;
   const keyHash = newKey ? await hashSecret(normalizeCode(newKey)) : null;
 
-  const local = isLocalDatabase(url);
-  const client = new pg.Client({ connectionString: url, ssl: local ? undefined : { rejectUnauthorized: false } });
+  const client = new pg.Client(pgConfig(url));
   await client.connect();
   try {
     await client.query("begin");
     const key = nickname.normalize("NFKC").trim().toLowerCase();
-    const r = await client.query(`update public.users set password_hash = $2 where nickname_key = $1 returning id`, [key, hash]);
+    const r = await client.query(`update public.users set password_hash = $2 where nickname_key = $1 returning id, role`, [key, hash]);
     if (r.rowCount === 0) throw new Error("そのニックネームのアカウントが見つかりません");
     await client.query(`delete from public.sessions`);
     await client.query(`delete from public.login_attempts`);
-    if (keyHash) await client.query(`update public.recovery_credentials set key_hash = $1`, [keyHash]);
+    if (keyHash) {
+      if (r.rows[0].role !== "admin") throw new Error("復旧キーは管理者のアカウントにだけ作れます");
+      // 復旧キーが1件もない状態（バックアップから戻した直後など）でも作れるようにする
+      await client.query(
+        `insert into public.recovery_credentials (user_id, key_hash) values ($1, $2)
+           on conflict (id) do update set user_id = excluded.user_id, key_hash = excluded.key_hash`,
+        [r.rows[0].id, keyHash],
+      );
+    }
     await client.query("commit");
   } catch (e) {
     await client.query("rollback").catch(() => undefined);

@@ -1,4 +1,5 @@
 import { Pool, type PoolClient, type QueryResultRow } from "pg";
+import { pgConfig } from "../../scripts/db-ssl.mjs";
 import { getEnv } from "./env";
 
 // サーバー側だけで使うDB接続。ブラウザ側のコードからは読み込まない。
@@ -8,13 +9,11 @@ let poolUrl: string | null = null;
 function getPool(): Pool {
   const url = getEnv().databaseUrl;
   if (!pool || poolUrl !== url) {
-    const local = /@(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/.test(url) || !url.includes("@");
     pool = new Pool({
-      connectionString: url,
+      ...pgConfig(url),
       max: 5,
       idleTimeoutMillis: 10_000,
       connectionTimeoutMillis: 10_000,
-      ssl: local ? undefined : { rejectUnauthorized: false },
     });
     // 待機中の接続がサーバー側から切られても、アプリ全体が落ちないようにする
     pool.on("error", (err: Error & { code?: string }) => {
