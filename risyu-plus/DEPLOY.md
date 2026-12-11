@@ -36,6 +36,7 @@
 
 - アカウント：GitHub（作成済み）／Supabase／Vercel（Vercel は「Continue with GitHub」で作ると簡単です）
 - 自分のPCに **Node.js 22 以上（LTS）**：https://nodejs.org からインストール。
+  **入れられないときは「A. Node.js が使えない場合」へ進んでください**（公開と日々の利用だけなら、Node.js はなくても大丈夫です）。
   入ったか確認：スタートメニューで「cmd」と入力して「コマンドプロンプト」を開き、`node -v` と入力して Enter。`v22...` と出れば OK。
 - このアプリのフォルダ（`package.json` が直下に見えるフォルダ）。GitHub の `risyu-plus` フォルダの中身と同じです。
   GitHub Desktop で「Clone」したフォルダの中の `risyu-plus` フォルダがそれです。
@@ -321,3 +322,45 @@ npm run db:migrate -- --production
 | 復元（空のDBへ） | `restore.bat`（または `npm run restore -- --file ファイル --production`） |
 | パスワード再設定 | `npm run reset-password -- --nickname 名前 --production` |
 | 自分のPCで動作確認 | `npm run dev` → http://localhost:3000 |
+
+---
+
+## A. Node.js が使えない場合
+
+Node.js が必要なのは、**自分のPCで実行する作業だけ**です（アプリを動かす Vercel は、クラウドの中で自動的にビルドするので、PCに Node.js は要りません）。
+
+| 作業 | Node.js なしでできる？ | 代わりの方法 |
+| --- | --- | --- |
+| DBに表を作る（手順5） | できる | Supabase の SQL Editor に貼る（下の A-1） |
+| 公開（手順6〜8） | できる | 手順のとおり（PCでの操作なし） |
+| バックアップ | **できる（アプリ内の書き出し）** | マイページから、スマホでもできます（9-1） |
+| パスワードを忘れたとき | できる | ログイン画面の「復旧キー」から再設定 |
+| 復元 | できない | 下の A-2 |
+
+### A-1. Supabase の画面だけで、DBに表を作る（手順5の代わり）
+
+1. 手順3のとおり Supabase のプロジェクトを作ります（手順2・4の秘密の値や証明書は、Vercel に貼るときに使います。`SETUP_KEY` と `APP_SECRET` は、Node.js の代わりに、パスワード管理アプリや https://1password.com/password-generator/ のような生成ツールで、**英数字の長いランダムな文字列**（それぞれ16文字以上・32文字以上）を作って使ってください）。
+2. このアプリのフォルダの **`supabase/setup-all-in-one.sql`** をメモ帳で開き、**全部選択（Ctrl+A）してコピー**します。
+3. Supabase の左メニュー **「SQL Editor」** →「New query」を開き、貼り付けて **「Run」** を押します。
+4. 「Success」と出れば完了です。途中で失敗したときは、全部取り消されるので、そのまま原因を確認してもう一度実行できます。
+   （**空のDBに1回だけ**実行してください。2回目は「すでにあります」というエラーになります。）
+5. 確認：左メニュー **「Table Editor」** に `users`、`debts`、`letters` などの表が並んでいれば成功です。
+
+あとは、手順6（Vercel）に進めます。
+環境変数 `DATABASE_URL`（Transaction pooler）と `DATABASE_CA_CERT`（証明書の中身）は、手順6のとおり Vercel に入れます。
+
+> 将来、アプリが更新されて新しいマイグレーションが増えたときは、新しい SQL のファイルを渡しますので、同じように SQL Editor で実行できます。
+
+### A-2. 復元するとき
+
+復元だけは、Node.js が必要です。次のどちらかを選びます。
+
+- **インストールしない版（zip）を使う**：https://nodejs.org/ja/download で「Windows Binary (.zip)」をダウンロードし、好きなフォルダに展開します（管理者権限もインストールも要りません）。そのフォルダをコマンドプロンプトの PATH に一時的に追加します：
+  ```
+  set PATH=C:\展開したフォルダ\node-v22…-win-x64;%PATH%
+  node -v
+  ```
+  `v22…` と出たら、同じ窓で、手順1〜9の `npm …` のコマンドが使えます（窓を閉じたら、また `set PATH=…` が必要です）。
+- **別のPCを借りる**：Node.js を入れられるPCで、フォルダをコピーして実行します。
+
+どちらも難しいときは、復元の場面でご相談ください（バックアップのファイルは、合言葉があれば、別の方法でも開けます）。
