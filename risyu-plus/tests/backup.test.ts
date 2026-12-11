@@ -248,3 +248,23 @@ describe("バックアップの書き出し（API）と復元", () => {
   });
 
 });
+
+describe("Node.js なしで使う、まとめSQL", () => {
+  it("マイグレーションと同じ内容で、最新の状態になっている（古ければ node scripts/build-setup-sql.mjs で作り直す）", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const { buildSetupSql, OUTPUT } = await import("../scripts/build-setup-sql.mjs");
+    expect(await readFile(OUTPUT, "utf8")).toBe(await buildSetupSql());
+  });
+  it("空のDBに実行でき、そのあと npm run db:migrate が何も適用しない", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const { OUTPUT } = await import("../scripts/build-setup-sql.mjs");
+    const db = await createTestDatabase();
+    try {
+      const c = new pg.Client({ connectionString: db.url });
+      await c.connect();
+      await c.query(await readFile(OUTPUT, "utf8"));
+      await c.end();
+      expect((await migrate(db.url, { log: () => undefined })).applied).toEqual([]);
+    } finally { await db.drop(); }
+  }, 60_000);
+});

@@ -1,0 +1,723 @@
+-- Risyu+ の初期セットアップ（自動生成。編集しないでください）
+-- 使い方：Supabase の SQL Editor に、このファイルの中身を全部貼って Run を押す。
+-- 空のDBに1回だけ実行します。途中で失敗したら、全部取り消されます。
+begin;
+create schema if not exists app_internal;
+create table if not exists app_internal.migrations (
+  version    text primary key,
+  name       text not null,
+  checksum   text not null,
+  applied_at timestamptz not null default now()
+);
+
+-- ===== 20261202000100_foundation.sql =====
+-- 基盤：すべてのテーブルで共通に使う、更新日時の自動更新。
+create or replace function public.set_updated_at()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.updated_at := pg_catalog.now();
+  return new;
+end;
+$$;
+
+comment on function public.set_updated_at() is
+  '更新のたびに updated_at を現在時刻にするトリガー関数';
+insert into app_internal.migrations (version, name, checksum) values ('20261202000100', '20261202000100_foundation.sql', 'af43d646e9a0b82e684092609f919df666c2727df08dbcddccf5e4ac940c58e0');
+
+-- ===== 20261202000200_security_defaults.sql =====
+-- セキュリティの既定値：ブラウザ向けの権限（anon / authenticated）には何も渡さない。
+-- Supabase にはこの2つの役割があり、公開用のキーで接続したときに使われる。
+-- このアプリのDBアクセスはサーバー経由だけなので、将来作るテーブルや関数も含めて権限を外す。
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'anon') then
+    alter default privileges in schema public revoke all on tables from anon;
+    alter default privileges in schema public revoke all on sequences from anon;
+    alter default privileges in schema public revoke execute on functions from anon;
+    revoke all on all tables in schema public from anon;
+    revoke all on all functions in schema public from anon;
+  end if;
+  if exists (select 1 from pg_roles where rolname = 'authenticated') then
+    alter default privileges in schema public revoke all on tables from authenticated;
+    alter default privileges in schema public revoke all on sequences from authenticated;
+    alter default privileges in schema public revoke execute on functions from authenticated;
+    revoke all on all tables in schema public from authenticated;
+    revoke all on all functions in schema public from authenticated;
+  end if;
+end
+$$;
+insert into app_internal.migrations (version, name, checksum) values ('20261202000200', '20261202000200_security_defaults.sql', '068aa6d6201cfb4eb0203dab6ce18459797e42a483da129cf55d085c9dd27272');
+
+-- ===== 20261202000300_auth.sql =====
+-- 認証とアカウント：users / setup_status / invites / recovery_credentials / sessions / login_attempts
+
+-- ユーザー（最大2名：管理者1名と彼氏1名）
+create table public.users (
+  id            uuid primary key default gen_random_uuid(),
+  nickname      text not null check (char_length(nickname) between 1 and 20),
+  nickname_key  text not null check (nickname_key = lower(nickname_key) and char_length(nickname_key) between 1 and 40),
+  role          text not null check (role in ('admin', 'member')),
+  password_hash text not null check (password_hash like '$argon2id$%'),
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now(),
+  -- 役割ごとに1名だけ。これで3人目はDBが必ず拒否する。
+  constraint users_role_unique unique (role),
+  constraint users_id_role_unique unique (id, role),
+  constraint users_nickname_key_unique unique (nickname_key)
+);
+
+-- 初回セットアップの完了記録（常に1行だけ）
+create table public.setup_status (
+  id           boolean primary key default true check (id),
+  completed_at timestamptz not null default now()
+);
+
+-- 招待コード（コードそのものは保存せず、ハッシュだけを保存する）
+create table public.invites (
+  id         uuid primary key default gen_random_uuid(),
+  code_hash  text not null unique,
+  created_by uuid not null references public.users (id),
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  used_at    timestamptz,
+  used_by    uuid references public.users (id),
+  revoked_at timestamptz,
+  check (expires_at > created_at),
+  check ((used_at is null) = (used_by is null))
+);
+-- 有効な（未使用で取り消されていない）招待は、同時に1件だけ。
+create unique index invites_one_active
+  on public.invites ((true)) where used_at is null and revoked_at is null;
+
+-- 復旧キー（管理者の1件だけ。キーそのものは保存しない）
+create table public.recovery_credentials (
+  id         boolean primary key default true check (id),
+  user_id    uuid not null,
+  role       text not null default 'admin' check (role = 'admin'),
+  key_hash   text not null check (key_hash like '$argon2id$%'),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  foreign key (user_id, role) references public.users (id, role) on delete cascade
+);
+
+-- ログインの状態（トークンはハッシュだけを保存する）
+create table public.sessions (
+  id           uuid primary key default gen_random_uuid(),
+  token_hash   text not null unique,
+  user_id      uuid not null references public.users (id) on delete cascade,
+  created_at   timestamptz not null default now(),
+  last_seen_at timestamptz not null default now(),
+  expires_at   timestamptz not null,
+  check (expires_at > created_at)
+);
+create index sessions_user_id_idx on public.sessions (user_id);
+
+-- 試行回数の制限（接続元やニックネームは、そのままでは保存せず、鍵付きハッシュにする）
+create table public.login_attempts (
+  bucket_hash       text primary key,
+  failed_count      integer not null default 0 check (failed_count >= 0),
+  window_started_at timestamptz not null default now(),
+  locked_until      timestamptz,
+  updated_at        timestamptz not null default now()
+);
+
+create trigger users_set_updated_at
+  before update on public.users
+  for each row execute function public.set_updated_at();
+create trigger recovery_credentials_set_updated_at
+  before update on public.recovery_credentials
+  for each row execute function public.set_updated_at();
+
+-- RLS：すべて有効にし、ポリシーは作らない。ブラウザ向けの役割からは何も読み書きできない。
+alter table public.users                enable row level security;
+alter table public.setup_status         enable row level security;
+alter table public.invites              enable row level security;
+alter table public.recovery_credentials enable row level security;
+alter table public.sessions             enable row level security;
+alter table public.login_attempts       enable row level security;
+insert into app_internal.migrations (version, name, checksum) values ('20261202000300', '20261202000300_auth.sql', '8ec5aa382f3ade65ab4ae7f71d3c318dd1bada4d42022d77a51d0083fd532ccc');
+
+-- ===== 20261202000400_money.sql =====
+-- お金の記録（段階2）：debts / payments / money_state / idempotency_keys / gas_calculation_settings
+-- 相殺（offset_*）は段階3で追加し、残額の計算関数 debt_remaining / debt_has_history を置き換える。
+
+-- 今後作る関数を、PUBLIC（誰でも）が実行できないようにする。
+alter default privileges in schema public revoke execute on functions from public;
+
+-- お金の情報が変わるたびに増える版番号（常に1行）。相殺の確認後に状況が変わったかを判定するのにも使う。
+create table public.money_state (
+  id      boolean primary key default true check (id),
+  version bigint  not null default 0
+);
+insert into public.money_state default values;
+
+-- 貸し借りの記録。paid_by = 会計者（立て替えた人。返してもらう側）、debtor_id = 返す人。
+create table public.debts (
+  id            uuid primary key default gen_random_uuid(),
+  title         text    not null check (char_length(btrim(title)) between 1 and 50),
+  paid_by       uuid    not null references public.users (id),
+  debtor_id     uuid    not null references public.users (id),
+  total_paid    integer not null check (total_paid between 1 and 1000000000),
+  amount        integer not null check (amount >= 1),
+  occurred_on   date    not null check (occurred_on between date '2000-01-01' and date '2100-12-31'),
+  memo          text    not null default '' check (char_length(memo) <= 200),
+  source        text    not null check (source in ('manual', 'gas', 'split')),
+  source_detail jsonb   not null default '{}'::jsonb,
+  version       integer not null default 1,
+  created_by    uuid    not null references public.users (id),
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now(),
+  deleted_at    timestamptz,
+  deleted_by    uuid references public.users (id),
+  check (amount <= total_paid),
+  check (paid_by <> debtor_id),
+  check ((deleted_at is null) = (deleted_by is null))
+);
+create index debts_occurred_idx on public.debts (occurred_on desc, created_at desc);
+create index debts_debtor_idx on public.debts (debtor_id);
+
+-- 返済。削除はせず、無効にする（voided_*）。
+create table public.payments (
+  id         uuid primary key default gen_random_uuid(),
+  debt_id    uuid    not null references public.debts (id),
+  amount     integer not null check (amount > 0),
+  paid_on    date    not null check (paid_on between date '2000-01-01' and date '2100-12-31'),
+  memo       text    not null default '' check (char_length(memo) <= 200),
+  created_by uuid    not null references public.users (id),
+  created_at timestamptz not null default now(),
+  voided_at  timestamptz,
+  voided_by  uuid references public.users (id),
+  check ((voided_at is null) = (voided_by is null))
+);
+create index payments_debt_idx on public.payments (debt_id);
+
+-- 二重送信の防止（同じ識別キーの再送には、最初の結果を返す）
+create table public.idempotency_keys (
+  user_id      uuid not null references public.users (id) on delete cascade,
+  key          text not null check (char_length(key) between 8 and 100),
+  request_hash text not null,
+  status       integer not null,
+  result       jsonb not null,
+  created_at   timestamptz not null default now(),
+  primary key (user_id, key)
+);
+
+-- ガソリン代の前回値（二人で共通。常に1行）。距離・燃費・単価は10倍した整数で保存する。
+create table public.gas_calculation_settings (
+  id                boolean primary key default true check (id),
+  distance_tenths   integer not null check (distance_tenths between 1 and 1000000),
+  efficiency_tenths integer not null check (efficiency_tenths between 1 and 1000),
+  price_tenths      integer not null check (price_tenths between 1 and 100000),
+  updated_by        uuid references public.users (id),
+  updated_at        timestamptz not null default now()
+);
+
+-- 残額：元の額 − 有効な返済（段階3で相殺を加える）
+create function public.debt_remaining(p_debt uuid) returns integer
+language sql stable set search_path = ''
+as $$
+  select d.amount - coalesce((select sum(p.amount)::integer from public.payments p
+                               where p.debt_id = d.id and p.voided_at is null), 0)
+    from public.debts d where d.id = p_debt
+$$;
+
+-- 有効な返済（や相殺）が1件でもあるか（段階3で相殺を加える）
+create function public.debt_has_history(p_debt uuid) returns boolean
+language sql stable set search_path = ''
+as $$
+  select exists (select 1 from public.payments p where p.debt_id = p_debt and p.voided_at is null)
+$$;
+
+-- 返済の追加：削除済みの記録には追加できず、残額を超えてはいけない（同じ記録への同時追加は順番待ちにする）
+create function public.payments_check_insert() returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  perform 1 from public.debts where id = new.debt_id for update;
+  if exists (select 1 from public.debts where id = new.debt_id and deleted_at is not null) then
+    raise exception 'debt is deleted' using errcode = '23514';
+  end if;
+  if new.voided_at is null and public.debt_remaining(new.debt_id) < 0 then
+    raise exception 'payment exceeds remaining amount' using errcode = '23514';
+  end if;
+  return new;
+end
+$$;
+create trigger payments_check_insert
+  after insert on public.payments
+  for each row execute function public.payments_check_insert();
+
+-- 返済は、無効にする以外の変更と削除を禁止する（履歴を残す）
+create function public.payments_guard_change() returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  if tg_op = 'DELETE' then
+    raise exception 'payments cannot be deleted' using errcode = '23514';
+  end if;
+  if old.voided_at is not null then
+    raise exception 'payment is already voided' using errcode = '23514';
+  end if;
+  if (new.debt_id, new.amount, new.paid_on, new.memo, new.created_by, new.created_at)
+     is distinct from (old.debt_id, old.amount, old.paid_on, old.memo, old.created_by, old.created_at) then
+    raise exception 'only voiding is allowed' using errcode = '23514';
+  end if;
+  return new;
+end
+$$;
+create trigger payments_guard_change
+  before update or delete on public.payments
+  for each row execute function public.payments_guard_change();
+
+-- 記録の変更：版番号と更新日時を自動で更新。有効な履歴がある記録は、項目名とメモ以外を変更できない。削除済みは変更不可。
+create function public.debts_guard_update() returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  if old.deleted_at is not null then
+    raise exception 'deleted debts cannot be changed' using errcode = '23514';
+  end if;
+  if public.debt_has_history(old.id) then
+    if (new.amount, new.total_paid, new.paid_by, new.debtor_id, new.occurred_on, new.source, new.source_detail)
+       is distinct from (old.amount, old.total_paid, old.paid_by, old.debtor_id, old.occurred_on, old.source, old.source_detail)
+       or new.deleted_at is not null then
+      raise exception 'debt has payments' using errcode = '23514';
+    end if;
+  end if;
+  new.version := old.version + 1;
+  new.updated_at := pg_catalog.now();
+  return new;
+end
+$$;
+create trigger debts_guard_update
+  before update on public.debts
+  for each row execute function public.debts_guard_update();
+
+-- 記録そのものの物理削除は禁止（非表示にして残す）
+create function public.debts_forbid_delete() returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  raise exception 'debts cannot be deleted; hide them instead' using errcode = '23514';
+end
+$$;
+create trigger debts_forbid_delete
+  before delete on public.debts
+  for each row execute function public.debts_forbid_delete();
+
+-- 関数はアプリ（サーバー）の接続だけが実行できる
+revoke execute on function public.debt_remaining(uuid), public.debt_has_history(uuid) from public;
+
+alter table public.money_state              enable row level security;
+alter table public.debts                    enable row level security;
+alter table public.payments                 enable row level security;
+alter table public.idempotency_keys         enable row level security;
+alter table public.gas_calculation_settings enable row level security;
+insert into app_internal.migrations (version, name, checksum) values ('20261202000400', '20261202000400_money.sql', '938fa6c23bc6bad93aa2818272829f2981ea8a7e87075cb0a3ddadfa0e2ff6ab');
+
+-- ===== 20261203000100_offsets.sql =====
+-- 相殺と取り消し（段階3）：offset_transactions / offset_allocations / offset_reversals / offset_reversal_lines
+-- 残額：元の額 − 有効な返済 − （相殺の割当 − 取り消した分）
+
+-- 相殺そのもの（追記のみ）
+create table public.offset_transactions (
+  id          uuid primary key default gen_random_uuid(),
+  amount      integer not null check (amount > 0),
+  executed_by uuid    not null references public.users (id),
+  executed_at timestamptz not null default now()
+);
+
+-- どの記録にいくら割り当てたか（追記のみ）。seq は割り当てた順（取り消しは新しい順に戻す）
+create table public.offset_allocations (
+  id        uuid primary key default gen_random_uuid(),
+  offset_id uuid    not null references public.offset_transactions (id),
+  debt_id   uuid    not null references public.debts (id),
+  seq       integer not null check (seq >= 1),
+  amount    integer not null check (amount > 0),
+  unique (offset_id, debt_id),
+  unique (offset_id, seq)
+);
+create index offset_allocations_debt_idx on public.offset_allocations (debt_id);
+
+-- 取り消し（追記のみ）。amount は片側で戻した額
+create table public.offset_reversals (
+  id          uuid primary key default gen_random_uuid(),
+  offset_id   uuid    not null references public.offset_transactions (id),
+  amount      integer not null check (amount > 0),
+  executed_by uuid    not null references public.users (id),
+  executed_at timestamptz not null default now()
+);
+create index offset_reversals_offset_idx on public.offset_reversals (offset_id);
+
+create table public.offset_reversal_lines (
+  id            uuid primary key default gen_random_uuid(),
+  reversal_id   uuid    not null references public.offset_reversals (id),
+  allocation_id uuid    not null references public.offset_allocations (id),
+  amount        integer not null check (amount > 0),
+  unique (reversal_id, allocation_id)
+);
+create index offset_reversal_lines_alloc_idx on public.offset_reversal_lines (allocation_id);
+
+-- 割当のうち、まだ有効な額
+create function public.allocation_valid(p_alloc uuid) returns integer
+language sql stable set search_path = ''
+as $$
+  select a.amount - coalesce((select sum(l.amount)::integer from public.offset_reversal_lines l where l.allocation_id = a.id), 0)
+    from public.offset_allocations a where a.id = p_alloc
+$$;
+
+-- 残額（返済と相殺を反映）。段階2の定義を置き換える。
+create or replace function public.debt_remaining(p_debt uuid) returns integer
+language sql stable set search_path = ''
+as $$
+  select d.amount
+         - coalesce((select sum(p.amount)::integer from public.payments p
+                      where p.debt_id = d.id and p.voided_at is null), 0)
+         - coalesce((select sum(a.amount - coalesce((select sum(l.amount) from public.offset_reversal_lines l where l.allocation_id = a.id), 0))::integer
+                       from public.offset_allocations a where a.debt_id = d.id), 0)
+    from public.debts d where d.id = p_debt
+$$;
+
+-- 有効な返済か、有効な相殺の割当があるか。段階2の定義を置き換える。
+create or replace function public.debt_has_history(p_debt uuid) returns boolean
+language sql stable set search_path = ''
+as $$
+  select exists (select 1 from public.payments p where p.debt_id = p_debt and p.voided_at is null)
+      or exists (select 1 from public.offset_allocations a
+                  where a.debt_id = p_debt
+                    and a.amount - coalesce((select sum(l.amount) from public.offset_reversal_lines l where l.allocation_id = a.id), 0) > 0)
+$$;
+
+-- 追記のみ：変更も削除も禁止
+create function public.forbid_change() returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  raise exception '% is append-only', tg_table_name using errcode = '23514';
+end
+$$;
+create trigger offset_transactions_append_only before update or delete on public.offset_transactions
+  for each row execute function public.forbid_change();
+create trigger offset_allocations_append_only before update or delete on public.offset_allocations
+  for each row execute function public.forbid_change();
+create trigger offset_reversals_append_only before update or delete on public.offset_reversals
+  for each row execute function public.forbid_change();
+create trigger offset_reversal_lines_append_only before update or delete on public.offset_reversal_lines
+  for each row execute function public.forbid_change();
+
+-- 割当の追加：削除済みの記録には割り当てられず、残額を超えてはいけない（同じ記録への同時操作は順番待ち）
+create function public.allocations_check_insert() returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  perform 1 from public.debts where id = new.debt_id for update;
+  if exists (select 1 from public.debts where id = new.debt_id and deleted_at is not null) then
+    raise exception 'debt is deleted' using errcode = '23514';
+  end if;
+  if public.debt_remaining(new.debt_id) < 0 then
+    raise exception 'allocation exceeds remaining amount' using errcode = '23514';
+  end if;
+  return new;
+end
+$$;
+create trigger allocations_check_insert after insert on public.offset_allocations
+  for each row execute function public.allocations_check_insert();
+
+-- 取り消しの1行：同じ相殺の割当だけが対象で、割当額を超えて戻せない
+create function public.reversal_lines_check_insert() returns trigger
+language plpgsql set search_path = ''
+as $$
+declare
+  v_alloc public.offset_allocations%rowtype;
+  v_reversal_offset uuid;
+begin
+  select * into v_alloc from public.offset_allocations where id = new.allocation_id for update;
+  select offset_id into v_reversal_offset from public.offset_reversals where id = new.reversal_id;
+  if v_alloc.offset_id is distinct from v_reversal_offset then
+    raise exception 'allocation belongs to another offset' using errcode = '23514';
+  end if;
+  if (select coalesce(sum(amount), 0) from public.offset_reversal_lines where allocation_id = new.allocation_id) + new.amount > v_alloc.amount then
+    raise exception 'reversal exceeds allocation' using errcode = '23514';
+  end if;
+  return new;
+end
+$$;
+create trigger reversal_lines_check_insert before insert on public.offset_reversal_lines
+  for each row execute function public.reversal_lines_check_insert();
+
+-- 相殺の整合（コミット時に確認）：双方の割当合計が相殺額と一致し、有効な額が双方で等しい
+create function public.offset_check(p_offset uuid) returns void
+language plpgsql set search_path = ''
+as $$
+declare
+  t integer;
+  sides integer;
+  vals integer;
+  ok boolean;
+begin
+  select amount into t from public.offset_transactions where id = p_offset;
+  if t is null then return; end if;
+  select count(*), count(distinct s.valid), coalesce(bool_and(s.total = t), false)
+    into sides, vals, ok
+    from (select d.debtor_id,
+                 sum(a.amount) as total,
+                 sum(a.amount - coalesce((select sum(l.amount) from public.offset_reversal_lines l where l.allocation_id = a.id), 0)) as valid
+            from public.offset_allocations a
+            join public.debts d on d.id = a.debt_id
+           where a.offset_id = p_offset
+           group by d.debtor_id) s;
+  if sides <> 2 or vals <> 1 or not ok then
+    raise exception 'offset is not balanced' using errcode = '23514';
+  end if;
+end
+$$;
+
+-- 取り消しの整合：戻した額の合計が、双方で amount ずつ
+create function public.reversal_check(p_reversal uuid) returns void
+language plpgsql set search_path = ''
+as $$
+declare
+  r public.offset_reversals%rowtype;
+  s integer;
+begin
+  select * into r from public.offset_reversals where id = p_reversal;
+  if r.id is null then return; end if;
+  select coalesce(sum(amount), 0) into s from public.offset_reversal_lines where reversal_id = p_reversal;
+  if s <> 2 * r.amount then
+    raise exception 'reversal lines do not match amount' using errcode = '23514';
+  end if;
+  perform public.offset_check(r.offset_id);
+end
+$$;
+
+create function public.offset_trigger_offset() returns trigger language plpgsql set search_path = '' as
+$$ begin perform public.offset_check(new.id); return null; end $$;
+create function public.offset_trigger_allocation() returns trigger language plpgsql set search_path = '' as
+$$ begin perform public.offset_check(new.offset_id); return null; end $$;
+create function public.offset_trigger_reversal() returns trigger language plpgsql set search_path = '' as
+$$ begin perform public.reversal_check(new.id); return null; end $$;
+create function public.offset_trigger_reversal_line() returns trigger language plpgsql set search_path = '' as
+$$ begin perform public.reversal_check(new.reversal_id); return null; end $$;
+
+create constraint trigger offset_transactions_balanced after insert on public.offset_transactions
+  deferrable initially deferred for each row execute function public.offset_trigger_offset();
+create constraint trigger offset_allocations_balanced after insert on public.offset_allocations
+  deferrable initially deferred for each row execute function public.offset_trigger_allocation();
+create constraint trigger offset_reversals_balanced after insert on public.offset_reversals
+  deferrable initially deferred for each row execute function public.offset_trigger_reversal();
+create constraint trigger offset_reversal_lines_balanced after insert on public.offset_reversal_lines
+  deferrable initially deferred for each row execute function public.offset_trigger_reversal_line();
+
+revoke execute on function public.allocation_valid(uuid) from public;
+
+alter table public.offset_transactions   enable row level security;
+alter table public.offset_allocations    enable row level security;
+alter table public.offset_reversals      enable row level security;
+alter table public.offset_reversal_lines enable row level security;
+insert into app_internal.migrations (version, name, checksum) values ('20261203000100', '20261203000100_offsets.sql', 'a4cf623fe53394090426a539fe2612e1d2a3daa7a074acdbe50b640de6b1e33a');
+
+-- ===== 20261203000200_calendar_cycle.sql =====
+-- カレンダーと生理管理（段階4）
+-- calendar_memos：2人とも追加・編集・削除できる（実削除）
+-- period_records：管理者だけが変更できる（権限はAPI側で確認）。期間の重なりはDBで拒否する
+-- period_spotting_records：不正出血・少量出血の記録。予測計算には使わない
+
+do $$
+begin
+  if to_regclass('public.calendar_memos') is null then
+    create table public.calendar_memos (
+      id         uuid primary key default gen_random_uuid(),
+      memo_date  date    not null check (memo_date between date '2000-01-01' and date '2100-12-31'),
+      body       text    not null check (char_length(btrim(body)) between 1 and 100),
+      created_by uuid    not null references public.users (id),
+      version    integer not null default 1,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now()
+    );
+  end if;
+end
+$$;
+create index if not exists calendar_memos_date_idx on public.calendar_memos (memo_date);
+
+create table if not exists public.period_records (
+  id         uuid primary key default gen_random_uuid(),
+  start_date date not null check (start_date between date '2000-01-01' and date '2100-12-31'),
+  end_date   date check (end_date is null or end_date >= start_date),
+  created_by uuid    not null references public.users (id),
+  version    integer not null default 1,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint period_records_start_unique unique (start_date),
+  -- 終了日が空（継続中）の記録は、それより後に別の記録があると重なるので、最新の1件にしか置けない
+  constraint period_records_no_overlap
+    exclude using gist (daterange(start_date, end_date, '[]') with &&)
+);
+
+create table if not exists public.period_spotting_records (
+  id           uuid primary key default gen_random_uuid(),
+  spotting_date date not null unique check (spotting_date between date '2000-01-01' and date '2100-12-31'),
+  created_by   uuid not null references public.users (id),
+  created_at   timestamptz not null default now()
+);
+
+create or replace function public.bump_version() returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  new.version := old.version + 1;
+  new.updated_at := pg_catalog.now();
+  return new;
+end $$;
+
+drop trigger if exists calendar_memos_bump on public.calendar_memos;
+create trigger calendar_memos_bump before update on public.calendar_memos
+  for each row execute function public.bump_version();
+drop trigger if exists period_records_bump on public.period_records;
+create trigger period_records_bump before update on public.period_records
+  for each row execute function public.bump_version();
+
+alter table public.calendar_memos           enable row level security;
+alter table public.period_records           enable row level security;
+alter table public.period_spotting_records  enable row level security;
+insert into app_internal.migrations (version, name, checksum) values ('20261203000200', '20261203000200_calendar_cycle.sql', '80df6d3115bf2e0a05839f53dc006815d408be9cde00a109fe4059898aad241e');
+
+-- ===== 20261203000300_calendar_compat.sql =====
+-- 旧Stage4のcalendar_memosスキーマをStage5の形へ移行
+DO $$
+BEGIN
+  IF to_regclass('public.calendar_memos') IS NOT NULL THEN
+    ALTER TABLE public.calendar_memos ADD COLUMN IF NOT EXISTS memo_date date;
+    ALTER TABLE public.calendar_memos ADD COLUMN IF NOT EXISTS body text;
+    ALTER TABLE public.calendar_memos ADD COLUMN IF NOT EXISTS version integer;
+
+    IF EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'calendar_memos' AND column_name = 'date'
+    ) THEN
+      UPDATE public.calendar_memos SET memo_date = coalesce(memo_date, date) WHERE memo_date IS NULL;
+    END IF;
+
+    IF EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'calendar_memos' AND column_name = 'text'
+    ) THEN
+      UPDATE public.calendar_memos SET body = coalesce(body, text, '') WHERE body IS NULL;
+    END IF;
+
+    UPDATE public.calendar_memos SET body = '' WHERE body IS NULL;
+    UPDATE public.calendar_memos SET version = 1 WHERE version IS NULL;
+
+    ALTER TABLE public.calendar_memos ALTER COLUMN memo_date SET NOT NULL;
+    ALTER TABLE public.calendar_memos ALTER COLUMN body SET NOT NULL;
+    ALTER TABLE public.calendar_memos ALTER COLUMN body SET DATA TYPE text;
+    ALTER TABLE public.calendar_memos ALTER COLUMN version SET DEFAULT 1;
+    ALTER TABLE public.calendar_memos ALTER COLUMN version SET NOT NULL;
+
+    DROP TRIGGER IF EXISTS calendar_memos_guard_change ON public.calendar_memos;
+    DROP TRIGGER IF EXISTS calendar_memos_set_updated_at ON public.calendar_memos;
+  END IF;
+END
+$$;
+
+CREATE INDEX IF NOT EXISTS calendar_memos_date_stage5_idx ON public.calendar_memos (memo_date);
+insert into app_internal.migrations (version, name, checksum) values ('20261203000300', '20261203000300_calendar_compat.sql', 'd03338ef5cb1aaa4e201f59fffe843c5bfe82c9a283b74f1a4088c969ce7c322');
+
+-- ===== 20261208000100_wishes.sql =====
+-- ほしいもの（段階5）
+-- 自分の分だけ編集でき、相手の分は閲覧のみ（権限はAPI側で確認）。削除は確認後に実削除。
+-- 予算・価格合計は作らない。
+
+create table public.wish_items (
+  id          uuid primary key default gen_random_uuid(),
+  owner_id    uuid not null references public.users (id),
+  name        text not null check (char_length(btrim(name)) between 1 and 50),
+  image_url   text check (image_url is null or (char_length(image_url) <= 500 and image_url ~ '^https://')),
+  product_url text check (product_url is null or (char_length(product_url) <= 500 and product_url ~ '^https?://')),
+  price       integer check (price is null or price between 0 and 1000000000),
+  category    text check (category is null or char_length(btrim(category)) between 1 and 20),
+  memo        text not null default '' check (char_length(memo) <= 300),
+  rating      smallint not null default 3 check (rating between 1 and 5),
+  planned_on  date check (planned_on is null or planned_on between date '2000-01-01' and date '2100-12-31'),
+  purchased   boolean not null default false,
+  purchased_on date check (purchased_on is null or purchased_on between date '2000-01-01' and date '2100-12-31'),
+  version     integer not null default 1,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  -- 未購入なら購入日は空
+  constraint wish_items_unpurchased_no_date check (purchased or purchased_on is null)
+);
+create index wish_items_owner_idx on public.wish_items (owner_id);
+
+create trigger wish_items_bump before update on public.wish_items
+  for each row execute function public.bump_version();
+
+alter table public.wish_items enable row level security;
+insert into app_internal.migrations (version, name, checksum) values ('20261208000100', '20261208000100_wishes.sql', '399e9d5ed53a186a9185f7314020e7fcd123bace1121fdf909eb6b3752a51c52');
+
+-- ===== 20261208000200_letters_profile.sql =====
+-- お便りとマイページ（段階6）
+-- letters：エラー報告・機能要望・その他。管理者が見る。削除はせず「非表示」で残す。
+-- users.avatar：プロフィール画像（縮小したJPEGを100KB以下でDBに保存）
+-- user_settings：表示設定（テーマ）
+
+alter table public.users
+  add column avatar text
+  constraint users_avatar_check check (
+    avatar is null
+    or (avatar ~ '^data:image/jpeg;base64,[A-Za-z0-9+/]+=*$' and char_length(avatar) <= 136600)
+  );
+
+create table public.user_settings (
+  user_id    uuid primary key references public.users (id),
+  theme      text not null default 'light' check (theme in ('light', 'dark')),
+  updated_at timestamptz not null default now()
+);
+create trigger user_settings_set_updated_at before update on public.user_settings
+  for each row execute function public.set_updated_at();
+
+create table public.letters (
+  id                 uuid primary key default gen_random_uuid(),
+  sender_id          uuid not null references public.users (id),
+  type               text not null check (type in ('error', 'request', 'other')),
+  title              text not null check (char_length(btrim(title)) between 1 and 50),
+  body               text not null check (char_length(btrim(body)) between 1 and 1000),
+  created_at         timestamptz not null default now(),
+  read_at            timestamptz,
+  resolved_at        timestamptz,
+  resolved_by        uuid references public.users (id),
+  resolution_seen_at timestamptz,
+  hidden_at          timestamptz,
+  constraint letters_resolved_pair check ((resolved_at is null) = (resolved_by is null)),
+  constraint letters_seen_needs_resolved check (resolution_seen_at is null or resolved_at is not null)
+);
+create index letters_sender_idx on public.letters (sender_id, created_at desc);
+create index letters_created_idx on public.letters (created_at desc);
+
+-- 送った内容（種類・題名・本文・送信者・日時）は変更できない。削除もできない。
+create function public.letters_guard() returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  if tg_op = 'DELETE' then
+    raise exception 'letters cannot be deleted' using errcode = '23000';
+  end if;
+  if new.sender_id is distinct from old.sender_id or new.type is distinct from old.type
+     or new.title is distinct from old.title or new.body is distinct from old.body
+     or new.created_at is distinct from old.created_at then
+    raise exception 'letter content is immutable' using errcode = '23000';
+  end if;
+  return new;
+end $$;
+create trigger letters_guard_update before update on public.letters
+  for each row execute function public.letters_guard();
+create trigger letters_guard_delete before delete on public.letters
+  for each row execute function public.letters_guard();
+
+alter table public.user_settings enable row level security;
+alter table public.letters       enable row level security;
+insert into app_internal.migrations (version, name, checksum) values ('20261208000200', '20261208000200_letters_profile.sql', '81d1f132045faf9ca438e7d6dcef3d6d52530c927806308bf6cb5f769d6d1d27');
+
+commit;
