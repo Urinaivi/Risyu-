@@ -31,6 +31,9 @@ export const TABLES: TableDef[] = [
   { name: "user_settings", modes: BOTH },
   { name: "letters", modes: BOTH },
   { name: "letter_edits", modes: BOTH },
+  { name: "points_weekly_goals", modes: BOTH },
+  { name: "points_daily_clears", modes: BOTH },
+  { name: "points_ledger", modes: BOTH },
 ];
 
 // 一時的な情報なので、どのバックアップにも入れない（ログイン状態・試行回数・二重送信防止の記録）
@@ -130,6 +133,10 @@ export async function restoreData(q: Q, data: BackupData): Promise<Record<string
       await q(`insert into public.${t.name} select * from json_populate_recordset(null::public.${t.name}, $1::json)`, [
         JSON.stringify(list),
       ]);
+    }
+    if (t.name === "points_ledger" && list.length > 0) {
+      // 並び順の番号が、戻したデータの続きから振られるようにする
+      await q(`select setval(pg_get_serial_sequence('public.points_ledger', 'seq'), (select max(seq) from public.points_ledger))`);
     }
     const n = Number((await q(`select count(*)::int as n from public.${t.name}`))[0].n);
     if (n !== list.length) throw new BackupError(`「${t.name}」の件数が一致しませんでした。復元を取り消します`);

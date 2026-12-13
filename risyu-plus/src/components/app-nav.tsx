@@ -9,6 +9,7 @@ const ICONS = {
   calendar: <><rect {...P} x="3.5" y="5" width="17" height="15.5" rx="4.5" /><path {...P} d="M8 3v4M16 3v4M3.5 10.5h17" /></>,
   money: <><circle {...P} cx="12" cy="12" r="8.5" /><path {...P} d="m9 8.5 3 4 3-4M12 12.5v4.5M9.5 13.6h5M9.5 15.8h5" /></>,
   heart: <path {...P} d="M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.4a4.2 4.2 0 0 1 7.5 2.4C19.5 15.4 12 20 12 20z" />,
+  star: <path {...P} d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.7L12 16.9 6.9 19.5l1-5.7-4.1-4 5.7-.8z" />,
   user: <><circle {...P} cx="12" cy="8.2" r="3.7" /><path {...P} d="M4.8 20.2a7.2 7.2 0 0 1 14.4 0" /></>,
 };
 
@@ -17,6 +18,7 @@ const ITEMS = [
   { href: "/calendar", label: "カレンダー", icon: "calendar" },
   { href: "/money", label: "お金", icon: "money" },
   { href: "/wishes", label: "ほしい", icon: "heart" },
+  { href: "/points", label: "ポイカツ", icon: "star" },
   { href: "/mypage", label: "マイページ", icon: "user" },
 ] as const;
 
@@ -56,14 +58,14 @@ export function BottomNav() {
   const path = usePathname();
   return (
     <nav aria-label="画面の切り替え" className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-20 sm:hidden">
-      <ul className="mx-auto grid max-w-md grid-cols-5 gap-1 rounded-[2rem] border border-border bg-surface p-2 shadow-md">
+      <ul className="mx-auto grid max-w-md grid-cols-6 gap-0.5 rounded-[2rem] border border-border bg-surface p-1.5 shadow-md">
         {ITEMS.map((i) => {
           const active = isActive(path, i.href);
           return (
             <li key={i.href}>
               <Link href={i.href} aria-current={active ? "page" : undefined}
-                className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-3xl text-xs ${active ? "bg-accent-soft font-bold text-primary" : "text-muted"}`}>
-                <svg aria-hidden="true" viewBox="0 0 24 24" className="h-7 w-7">{ICONS[i.icon]}</svg>
+                className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-3xl text-[0.65rem] ${active ? "bg-accent-soft font-bold text-primary" : "text-muted"}`}>
+                <svg aria-hidden="true" viewBox="0 0 24 24" className="h-6 w-6">{ICONS[i.icon]}</svg>
                 <span className="leading-none">{i.label}</span>
               </Link>
             </li>

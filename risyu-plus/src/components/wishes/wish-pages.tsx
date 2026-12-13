@@ -161,7 +161,7 @@ function WishForm({ initial, categories, submitLabel, busy, error, onSubmit }: {
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    const digits = f.price.replace(/[,\s]/g, "").replace(/[０-９]/g, (c) => String(c.charCodeAt(0) - 0xfee0));
+    const digits = f.price.replace(/[,\s]/g, "").replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
     if (digits !== "" && !/^\d{1,10}$/.test(digits)) { setLocalError("価格は0以上の整数（円）で入力してください"); return; }
     setLocalError(null);
     onSubmit({

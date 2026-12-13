@@ -8,6 +8,7 @@ import * as cal from "@/server/api/calendar";
 import * as wishes from "@/server/api/wishes";
 import * as letters from "@/server/api/letters";
 import * as push from "@/server/api/push";
+import * as points from "@/server/api/points";
 import * as home from "@/server/api/home";
 import * as meApi from "@/server/api/me";
 import * as backupApi from "@/server/api/backup";
@@ -82,6 +83,10 @@ export async function bootstrap(): Promise<Harness> {
     const la = path.match(/^\/api\/letters\/[^/]+\/(read|resolve|unresolve|hide)$/);
     if (la) return { read: letters.letterReadHandler, resolve: letters.letterResolveHandler, unresolve: letters.letterUnresolveHandler, hide: letters.letterHideHandler }[la[1] as "read"];
     if (/^\/api\/letters\/[^/]+$/.test(path)) return method === "PATCH" ? letters.letterEditHandler : letters.letterGetHandler;
+    if (path === "/api/points/home") return points.pointsHomeHandler;
+    if (path === "/api/points/ledger") return points.pointsLedgerHandler;
+    if (path === "/api/points/goal") return points.pointsGoalHandler;
+    if (path === "/api/points/clear") return points.pointsClearHandler;
     if (path === "/api/push/config") return push.pushConfigHandler;
     if (path === "/api/push/subscribe") return push.pushSubscribeHandler;
     if (path === "/api/push/unsubscribe") return push.pushUnsubscribeHandler;
