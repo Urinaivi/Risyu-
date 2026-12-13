@@ -1,3 +1,4 @@
+import { PullToRefresh } from "@/components/pull-to-refresh";
 import { redirect } from "next/navigation";
 import { BottomNav, TopBar } from "@/components/app-nav";
 import { PwaSupport } from "@/components/pwa";
@@ -19,6 +20,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <div data-theme={theme} style={paletteStyle(paletteFor(themeColor, theme))} className="min-h-dvh bg-bg text-text">
       <PwaSupport />
       <TopBar />
+      <PullToRefresh />
       <main className="mx-auto w-full max-w-2xl px-4 pb-36 pt-6 sm:pb-8">{children}</main>
       <BottomNav />
       </div>

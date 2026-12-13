@@ -34,6 +34,13 @@ describe("登録と入力の検証", () => {
     const r2 = await add("me", { name: "空", category: "  ", imageUrl: "", productUrl: "" });
     expect(r2.body.wish).toMatchObject({ category: null, imageUrl: null, productUrl: null });
   });
+  it("購入予定日・購入日は、いったん入れても編集で「なし」に戻せる", async () => {
+    const w = (await add("me", { name: "日付戻し", plannedOn: "2026-12-24", purchased: true, purchasedOn: "2026-12-20" })).body.wish;
+    expect(w).toMatchObject({ plannedOn: "2026-12-24", purchasedOn: "2026-12-20" });
+    const u = await h.call(h.me, "PATCH", `/api/wishes/${w.id}`, { ...item({ name: "日付戻し", purchased: true }), plannedOn: null, purchasedOn: null, expectedVersion: w.version });
+    expect(u.status).toBe(200);
+    expect(u.body.wish).toMatchObject({ plannedOn: null, purchasedOn: null });
+  });
   it("認証・CSRF・Originのチェック", async () => {
     expect((await h.call(h.me, "POST", "/api/wishes", item(), { csrf: null })).status).toBe(403);
     expect((await h.call(h.me, "POST", "/api/wishes", item(), { origin: "http://evil.test" })).status).toBe(403);

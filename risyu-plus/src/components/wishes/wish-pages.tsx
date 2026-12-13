@@ -186,21 +186,43 @@ function WishForm({ initial, categories, submitLabel, busy, error, onSubmit }: {
       </Field>
       <Field label="価格（円・任意）"><input name="price" className={inputClass} inputMode="numeric" value={f.price} onChange={(e) => set("price", e.target.value)} /></Field>
       <Field label="カテゴリ（任意・自由入力）" hint="登録済みのカテゴリが候補に出ます">
-        <input name="category" className={inputClass} value={f.category} maxLength={20} list="wish-categories" onChange={(e) => set("category", e.target.value)} />
-        <datalist id="wish-categories">{categories.map((c) => <option key={c} value={c} />)}</datalist>
+        <input name="category" className={inputClass} value={f.category} maxLength={20} onChange={(e) => set("category", e.target.value)} autoComplete="off" />
+        {(() => {
+          // iPhoneの標準の候補表示は使いにくいので、登録済みのカテゴリを押せる一覧で出す（入力した文字で絞り込み）
+          const typed = f.category.trim().toLowerCase();
+          const list = categories.filter((c) => c !== f.category && (typed === "" || c.toLowerCase().includes(typed)));
+          return list.length > 0 ? (
+            <div className="mt-2 flex flex-wrap gap-2" aria-label="登録済みのカテゴリ">
+              {list.map((c) => (
+                <button key={c} type="button" onClick={() => set("category", c)}
+                  className="min-h-9 rounded-full border border-border bg-accent-soft px-3 text-sm font-semibold">{c}</button>
+              ))}
+            </div>
+          ) : null;
+        })()}
       </Field>
       <Field label="商品ページのURL（任意）"><input name="productUrl" className={inputClass} type="url" inputMode="url" value={f.productUrl} onChange={(e) => set("productUrl", e.target.value)} /></Field>
       <Field label="画像のURL（任意・https のみ）" hint="画像そのもののアップロードはできません。ネット上の画像のURLを入れると表示されます">
         <input name="imageUrl" className={inputClass} type="url" inputMode="url" value={f.imageUrl} onChange={(e) => set("imageUrl", e.target.value)} />
       </Field>
-      <Field label="購入予定日（任意）"><input name="plannedOn" type="date" className={inputClass} value={f.plannedOn} onChange={(e) => set("plannedOn", e.target.value)} /></Field>
+      <Field label="購入予定日（任意）">
+        <div className="flex items-center gap-2">
+          <input name="plannedOn" type="date" className={inputClass} value={f.plannedOn} onChange={(e) => set("plannedOn", e.target.value)} />
+          {f.plannedOn && <button type="button" onClick={() => set("plannedOn", "")} className="min-h-11 shrink-0 rounded-full border border-border bg-field px-4 text-sm font-semibold">なしにする</button>}
+        </div>
+      </Field>
       <Field label="メモ（300文字まで）"><textarea name="memo" rows={3} className={inputClass} value={f.memo} maxLength={300} onChange={(e) => set("memo", e.target.value)} /></Field>
       <label className="mb-4 flex min-h-11 items-center gap-3">
         <input type="checkbox" name="purchased" className="size-5" checked={f.purchased} onChange={(e) => set("purchased", e.target.checked)} />
         <span className="text-sm font-medium">購入済み</span>
       </label>
       {f.purchased && (
-        <Field label="購入日（任意）"><input name="purchasedOn" type="date" className={inputClass} max={todayJst()} value={f.purchasedOn} onChange={(e) => set("purchasedOn", e.target.value)} /></Field>
+        <Field label="購入日（任意）">
+          <div className="flex items-center gap-2">
+            <input name="purchasedOn" type="date" className={inputClass} max={todayJst()} value={f.purchasedOn} onChange={(e) => set("purchasedOn", e.target.value)} />
+            {f.purchasedOn && <button type="button" onClick={() => set("purchasedOn", "")} className="min-h-11 shrink-0 rounded-full border border-border bg-field px-4 text-sm font-semibold">なしにする</button>}
+          </div>
+        </Field>
       )}
       <Button type="submit" busy={busy}>{submitLabel}</Button>
     </form>

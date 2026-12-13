@@ -373,7 +373,7 @@ function AddPeriod({ today, hasOpen, onDone }: { today: string; hasOpen: boolean
       <ErrorText message={error} />
       {hasOpen && <p className="mb-3 text-xs text-muted">終了日が空の記録があります。新しい記録を追加する前に、その記録の終了日を入れてください。</p>}
       <Field label="開始日"><input type="date" className={inputClass} value={start} max={today} onChange={(e) => setStart(e.target.value)} /></Field>
-      <Field label="終了日（続いている場合は空のまま）"><input type="date" className={inputClass} value={end} max={today} min={start} onChange={(e) => setEnd(e.target.value)} /></Field>
+      <Field label="終了日（続いている場合は空のまま）"><div className="flex items-center gap-2"><input type="date" className={inputClass} value={end} max={today} min={start} onChange={(e) => setEnd(e.target.value)} />{end && <button type="button" onClick={() => setEnd("")} className="min-h-11 shrink-0 rounded-full border border-border bg-field px-4 text-sm font-semibold">なしにする</button>}</div></Field>
       <ConfirmButton variant="primary" label="追加する" confirmLabel="記録する" busy={busy} message={`${start || "（日付未入力）"}からの生理を記録します。`}
         onConfirm={() => run(() => callApi("POST", "/api/periods", { start, end: end || null }), () => setEnd(""))} />
     </Card>
@@ -392,7 +392,7 @@ function PeriodRow({ p, canEdit, today, onDone }: { p: Period; canEdit: boolean;
       {editing ? (
         <>
           <Field label="開始日"><input type="date" className={inputClass} value={start} max={today} onChange={(e) => setStart(e.target.value)} /></Field>
-          <Field label="終了日（空なら継続中）"><input type="date" className={inputClass} value={end} max={today} min={start} onChange={(e) => setEnd(e.target.value)} /></Field>
+          <Field label="終了日（空なら継続中）"><div className="flex items-center gap-2"><input type="date" className={inputClass} value={end} max={today} min={start} onChange={(e) => setEnd(e.target.value)} />{end && <button type="button" onClick={() => setEnd("")} className="min-h-11 shrink-0 rounded-full border border-border bg-field px-4 text-sm font-semibold">なしにする</button>}</div></Field>
           <div className="grid grid-cols-2 gap-2">
             <Button type="button" variant="ghost" onClick={() => setEditing(false)}>やめる</Button>
             <ConfirmButton variant="primary" label="保存" confirmLabel="保存する" busy={busy} message="この記録を修正します。予測も計算し直されます。"
