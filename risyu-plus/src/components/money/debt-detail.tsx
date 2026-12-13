@@ -1,4 +1,5 @@
 "use client";
+import { Who } from "@/components/people";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -86,7 +87,7 @@ export function DebtDetail({ id }: { id: string }) {
         <dl className="grid grid-cols-[7rem_1fr] gap-y-1 text-sm">
           <dt className="text-muted">日付</dt><dd>{formatDate(d.occurredOn)}</dd>
           <dt className="text-muted">種類</dt><dd>{SOURCE_LABEL[d.source]}</dd>
-          <dt className="text-muted">会計者</dt><dd>{d.paidByName}</dd>
+          <dt className="text-muted">会計者</dt><dd><Who name={d.paidByName} size="xs" /></dd>
           <dt className="text-muted">返す人</dt><dd>{d.debtorName}</dd>
           <dt className="text-muted">支払総額</dt><dd>{formatYen(d.totalPaid)}</dd>
           <dt className="text-muted">返す額</dt><dd>{formatYen(d.amount)}</dd>
@@ -131,7 +132,7 @@ export function DebtDetail({ id }: { id: string }) {
                   <span className={p.voidedAt ? "line-through" : "font-semibold"}>{formatYen(p.amount)}</span>
                   <span className="text-xs">{formatDate(p.paidOn)}</span>
                 </div>
-                <p className="text-xs text-muted">登録：{p.createdByName}{p.memo ? ` ・ ${p.memo}` : ""}</p>
+                <p className="text-xs text-muted">登録：<Who name={p.createdByName} size="xs" />{p.memo ? ` ・ ${p.memo}` : ""}</p>
                 {p.voidedAt ? <p className="mt-1 text-xs">取り消し済み（{p.voidedByName}）</p> : !deleted && (
                   <div className="mt-2"><ConfirmButton label="この返済を取り消す" message={`${formatYen(p.amount)} の返済を取り消し、残額を元に戻します。よろしいですか？`} confirmLabel="取り消す" onConfirm={() => voidPayment(p.id)} busy={act.busy} /></div>
                 )}

@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { changePassword, getProfile, updateProfile, updateSettings } from "../me/service";
+import { changePassword, getAvatarBytes, getProfile, updateProfile, updateSettings } from "../me/service";
+import { ApiError } from "../errors";
 import { api, json, readJson, requireSession } from "../http";
 
 const nickname = z.string({ error: "ニックネームを入力してください" }).transform((s) => s.trim()).pipe(
@@ -26,6 +27,31 @@ export const passwordHandler = api(async (req) => {
 });
 export const settingsHandler = api(async (req) => {
   const s = await requireSession(req, { write: true });
-  const b = await readJson(req, z.object({ theme: z.enum(["light", "dark"], { error: "表示設定が正しくありません" }) }));
-  return json({ theme: await updateSettings(s.user, b.theme) });
+  const b = await readJson(
+    req,
+    z.object({
+      theme: z.enum(["light", "dark"], { error: "表示設定が正しくありません" }).optional(),
+      themeColor: z
+        .union([z.string().transform((v) => v.toLowerCase()).pipe(z.string().regex(/^#[0-9a-f]{6}$/, "色の形式が正しくありません")), z.null()])
+        .optional(),
+    }),
+  );
+  if (b.theme === undefined && b.themeColor === undefined) throw new ApiError("bad_request", "変更する内容がありません");
+  return json(await updateSettings(s.user, b));
 });
+
+/** アイコン画像。ログインしている人だけが見られる。URLに版（?v=）が付くので、長くキャッシュしてよい */
+export const avatarHandler = (id: string) =>
+  api(async (req) => {
+    await requireSession(req);
+    if (!/^[0-9a-f-]{36}$/.test(id)) throw new ApiError("not_found", "見つかりません");
+    const bytes = await getAvatarBytes(id);
+    if (!bytes) throw new ApiError("not_found", "見つかりません");
+    return new Response(new Uint8Array(bytes), {
+      headers: {
+        "Content-Type": "image/jpeg",
+        "Cache-Control": "private, max-age=31536000, immutable",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  });

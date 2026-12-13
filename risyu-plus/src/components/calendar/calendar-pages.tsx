@@ -1,4 +1,5 @@
 "use client";
+import { Who } from "@/components/people";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Button, Card, ConfirmButton, ErrorText, Field, inputClass } from "@/components/ui";
@@ -187,7 +188,7 @@ function DayPanel({ day, data, onChanged, onClose }: { day: string; data: Calend
             ) : (
               <>
                 <p className="whitespace-pre-wrap break-words">{m.body}</p>
-                <p className="mt-1 text-xs text-muted">作成：{m.createdByName}</p>
+                <p className="mt-1 text-xs text-muted">作成：<Who name={m.createdByName} size="xs" /></p>
                 <div className="mt-2 grid grid-cols-2 gap-2">
                   <Button type="button" variant="ghost" onClick={() => { setEditId(m.id); setEditBody(m.body); }}>編集</Button>
                   <ConfirmButton label="削除" message="このメモを削除します。元に戻せません。" confirmLabel="削除する" busy={busy}

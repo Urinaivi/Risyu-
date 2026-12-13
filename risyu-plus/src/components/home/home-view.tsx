@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { Avatar, Who, usePeople } from "@/components/people";
 import { Card, ErrorText } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
 import { DISCLAIMER } from "@/lib/cycle-calc";
@@ -16,7 +17,7 @@ type Home = {
     owedToMe: number; iOwe: number; net: number; partnerExists: boolean; partnerName: string | null; openCount: number;
     items: { id: string; title: string; remaining: number; debtorName: string; paidByName: string; occurredOn: string }[];
   };
-  upcomingMemos: Memo[]; recentMemos: Memo[];
+  recentMemos: Memo[];
   cycle: {
     status: "none" | "reference" | "normal"; nextStart: string | null; nextRange: { from: string; to: string } | null;
     overdueDays: number; ovulation: string | null; fertile: { from: string; to: string } | null;
@@ -38,7 +39,7 @@ function MemoList({ memos, empty }: { memos: Memo[]; empty: string }) {
     <ul className="flex flex-col gap-2">
       {memos.map((m) => (
         <li key={m.id} className="rounded-xl border border-border bg-field p-3 text-sm">
-          <p className="text-xs text-muted">♥ {dayLabel(m.date)}・{m.createdByName}</p>
+          <p className="text-xs text-muted">♥ {dayLabel(m.date)}・<Who name={m.createdByName} size="xs" /></p>
           <p className="whitespace-pre-wrap break-words">{m.body}</p>
         </li>
       ))}
@@ -47,6 +48,7 @@ function MemoList({ memos, empty }: { memos: Memo[]; empty: string }) {
 }
 
 export function HomeView() {
+  const { me } = usePeople();
   const [data, setData] = useState<Home | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -66,7 +68,7 @@ export function HomeView() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-xl font-semibold text-primary">ようこそ、{data.me.nickname}さん</h1>
+      <h1 className="flex items-center gap-2 text-xl font-bold text-primary"><Avatar person={me} size="md" />ようこそ、{data.me.nickname}さん</h1>
 
       {l.role === "member" && l.unseenResolutions > 0 && (
         <Link href="/letters" className="block rounded-2xl border border-accent bg-accent-soft p-4 text-sm font-medium">
@@ -108,11 +110,6 @@ export function HomeView() {
         <Link href="/money" className="text-sm text-accent-strong underline">お金の一覧へ{m.openCount > 3 ? `（未精算 ${m.openCount}件）` : ""}</Link>
       </Card>
 
-      <Card title="次の予定">
-        <MemoList memos={data.upcomingMemos} empty="今日以降のメモはありません。" />
-        <p className="mt-3 text-sm"><Link href="/calendar" className="text-accent-strong underline">カレンダーを開く</Link></p>
-      </Card>
-
       <Card title="最近の記録">
         <MemoList memos={data.recentMemos} empty="過去のメモはありません。" />
       </Card>
@@ -146,7 +143,7 @@ export function HomeView() {
         <div className="grid grid-cols-2 gap-3 text-sm">
           {([["あなた", data.wishes.mine], [`${partner}`, data.wishes.partner]] as const).map(([label, w]) => (
             <div key={label}>
-              <p className="text-muted">{label}の未購入</p>
+              <p className="text-muted">{label === "あなた" ? <Who name={data.me.nickname} size="xs" /> : <Who name={label} size="xs" />}の未購入</p>
               <p className="mb-1 text-base font-semibold">{w.openCount}件</p>
               {w.top.length > 0 && <p className="mb-1 text-xs text-muted">ほしい度が高いもの</p>}
               <ul className="flex flex-col gap-1">

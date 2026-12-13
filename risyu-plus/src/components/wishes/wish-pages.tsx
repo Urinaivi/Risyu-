@@ -1,4 +1,5 @@
 "use client";
+import { Avatar, Who, usePeople } from "@/components/people";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -29,6 +30,7 @@ function Thumb({ url, size = 64 }: { url: string | null; size?: number }) {
 
 // ---------- 一覧 ----------
 export function WishList() {
+  const people = usePeople();
   const [owner, setOwner] = useState<"me" | "partner">("me");
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("open");
@@ -63,12 +65,13 @@ export function WishList() {
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold text-primary">ほしいもの</h1>
-        <Link href="/wishes/new" className="inline-flex min-h-11 items-center rounded-xl bg-primary px-4 text-sm font-semibold text-primary-text">＋ 追加</Link>
+        <Link href="/wishes/new" className="inline-flex min-h-11 items-center rounded-full bg-primary px-5 text-sm font-bold text-primary-text shadow-sm">＋ 追加</Link>
       </div>
       <div role="tablist" aria-label="表示する人" className="grid grid-cols-2 gap-2">
         {([["me", "自分"], ["partner", "相手"]] as const).map(([v, label]) => (
           <button key={v} type="button" role="tab" aria-selected={owner === v} onClick={() => setOwner(v)}
-            className={`min-h-11 rounded-xl border text-sm font-semibold ${owner === v ? "border-primary bg-primary text-primary-text" : "border-border bg-surface"}`}>{label}のほしいもの</button>
+            className={`flex min-h-12 items-center justify-center gap-2 rounded-full border text-sm font-bold ${owner === v ? "border-primary bg-primary text-primary-text" : "border-border bg-surface"}`}>
+            <Avatar person={v === "me" ? people.me : people.partner} size="sm" />{label}のほしいもの</button>
         ))}
       </div>
       <Card>
@@ -299,7 +302,7 @@ export function WishDetail({ id }: { id: string }) {
             </div>
           </div>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-            <dt className="text-muted">持ち主</dt><dd>{w.ownerName}</dd>
+            <dt className="text-muted">持ち主</dt><dd><Who name={w.ownerName} size="xs" /></dd>
             <dt className="text-muted">価格</dt><dd>{w.price !== null ? formatYen(w.price) : "未入力"}</dd>
             <dt className="text-muted">カテゴリ</dt><dd>{w.category ?? "未入力"}</dd>
             <dt className="text-muted">購入予定日</dt><dd>{w.plannedOn ? jdate(w.plannedOn) : "未入力"}</dd>

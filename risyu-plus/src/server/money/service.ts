@@ -180,7 +180,7 @@ async function partnerOf(meId: string): Promise<string> {
 }
 
 // ---------- 書き込み共通：同じロック＋識別キー ----------
-export type OpResult = { status: number; body: Record<string, unknown> };
+export type OpResult = { status: number; body: Record<string, unknown>; replayed?: boolean };
 
 /**
  * お金の書き込みは、すべて同じロックを取って1件ずつ処理する。
@@ -203,7 +203,7 @@ export async function runMoneyOp(
       if (prev[0]) {
         if (prev[0].request_hash !== hash)
           throw new ApiError("conflict", "同じ識別キーで、別の内容が送信されました。画面を読み込み直してください");
-        return { status: prev[0].status, body: prev[0].result };
+        return { status: prev[0].status, body: prev[0].result, replayed: true };
       }
     }
     const res = await fn(tx);

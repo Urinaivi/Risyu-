@@ -16,7 +16,7 @@ describe("ホームのまとめ", () => {
     expect(r.body).toMatchObject({
       me: { nickname: "りな", role: "admin" }, canEditCycle: true,
       money: { net: 0, openCount: 0, partnerName: "かれ", items: [] },
-      upcomingMemos: [], recentMemos: [],
+      recentMemos: [],
       cycle: { status: "none", nextStart: null },
       wishes: { mine: { openCount: 0, top: [] }, partner: { openCount: 0, top: [] } },
       letters: { role: "admin", unread: 0, unseenResolutions: 0 },
@@ -24,14 +24,14 @@ describe("ホームのまとめ", () => {
     expect((await home("partner")).body.canEditCycle).toBe(false);
   });
 
-  it("次の予定は今日以降、最近の記録は過去のメモ（それぞれ近い順）", async () => {
+  it("最近の記録は過去のメモ（新しい順）。次の予定は返さない", async () => {
     const t = jstToday();
     for (const [d, b] of [[addDays(t, 5), "未来5"], [t, "今日"], [addDays(t, 2), "未来2"], [addDays(t, -1), "昨日"], [addDays(t, -9), "9日前"], [addDays(t, -3), "3日前"], [addDays(t, -20), "20日前"]])
       await h.call(h.partner, "POST", "/api/memos", { date: d, body: b });
     const b = (await home("me")).body;
-    expect(b.upcomingMemos.map((m: any) => m.body)).toEqual(["今日", "未来2", "未来5"]);
+    expect(b.upcomingMemos).toBeUndefined();
     expect(b.recentMemos.map((m: any) => m.body)).toEqual(["昨日", "3日前", "9日前"]);
-    expect(b.upcomingMemos[0].createdByName).toBe("かれ");
+    expect(b.recentMemos[0].createdByName).toBe("かれ");
   });
 
   it("お金：差引と未精算の内訳。どちらの画面からも同じ金額が反対の向きで見える", async () => {

@@ -1,9 +1,11 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { callApi, downloadApi } from "@/lib/api-client";
-import { Button, Card, ErrorText, Field, inputClass } from "@/components/ui";
+import { Button, ErrorText, Field, MenuItem, MenuLink, inputClass } from "@/components/ui";
+import { Avatar, usePeople } from "@/components/people";
+import { DEFAULT_COLOR, PRESET_COLORS, isHexColor } from "@/lib/theme-color";
+import { NotifySettings } from "@/components/notify-settings";
 import { RecoveryKeyView } from "@/components/recovery-key-view";
 
 type InviteInfo = { active: { expiresAt: string } | null; memberExists: boolean };
@@ -11,31 +13,50 @@ const fmt = (iso: string) => new Date(iso).toLocaleString("ja-JP", { timeZone: "
 
 export function MyPageClient({ nickname, role }: { nickname: string; role: "admin" | "member" }) {
   const router = useRouter();
+  const { me } = usePeople();
+  const [counts, setCounts] = useState<{ unread: number; unseenResolutions: number } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    callApi<{ unread: number; unseenResolutions: number }>("GET", "/api/letters/counts").then((r) => { if (alive && r.ok) setCounts(r.data); });
+    return () => { alive = false; };
+  }, []);
 
   async function logout() {
     await callApi("POST", "/api/auth/logout", {});
     router.replace("/login");
   }
+  const letterBadge = role === "admin" ? counts?.unread : counts?.unseenResolutions;
 
   return (
-    <div className="flex flex-col gap-4">
-      <ProfileCard role={role} fallbackNickname={nickname} />
-      <Card title="生理の記録と予測">
-        <p className="mb-3 text-sm text-muted">{role === "admin" ? "記録の入力と、予測の確認ができます。" : "予測と記録を見られます（閲覧のみ）。"}</p>
-        <Link href="/cycle" className="inline-flex min-h-12 w-full items-center justify-center rounded-xl border border-border bg-surface text-base font-semibold">開く</Link>
-      </Card>
-      <LettersCard role={role} />
-      <SettingsCard />
-      <PasswordCard />
-      <Card title="ログアウト">
-        <Button variant="ghost" onClick={logout}>ログアウト</Button>
-      </Card>
-      {role === "admin" && <><InviteCard /><RecoveryCard /><BackupCard /></>}
+    <div className="flex flex-col gap-3">
+      <section className="flex flex-col items-center gap-2 rounded-3xl border border-border bg-surface px-5 py-6 shadow-sm">
+        <Avatar person={me} size="lg" />
+        <h1 className="text-xl font-bold">{me?.nickname ?? nickname}</h1>
+        <p className="rounded-full bg-accent-soft px-3 py-0.5 text-xs font-semibold text-primary">{role === "admin" ? "管理者" : "メンバー"}</p>
+      </section>
+
+      <MenuItem title="プロフィール" description="アイコンとニックネーム" icon="🧸"><ProfileForm role={role} fallbackNickname={nickname} /></MenuItem>
+      <MenuLink href="/cycle" title="生理の記録と予測" description={role === "admin" ? "記録の入力と、予測の確認" : "予測と記録を見る（閲覧のみ）"} icon="🌙" />
+      <MenuLink href="/letters" title="お便り" description="エラーの報告や、ほしい機能を送る" icon="💌" badge={letterBadge} />
+      <MenuItem title="表示設定" description="テーマカラーと、ダーク表示" icon="🎨"><SettingsForm /></MenuItem>
+      <MenuItem title="通知" description="iPhoneへのお知らせ" icon="🔔"><NotifySettings /></MenuItem>
+      <MenuItem title="パスワードの変更" icon="🔑"><PasswordForm /></MenuItem>
+      {role === "admin" && (
+        <>
+          <MenuItem title="彼氏を招待する" description="招待コードを発行" icon="🎀"><InviteForm /></MenuItem>
+          <MenuItem title="復旧キー" description="パスワードを忘れたとき用" icon="🛟"><RecoveryForm /></MenuItem>
+          <MenuItem title="バックアップ" description="暗号化して書き出す" icon="💾"><BackupForm /></MenuItem>
+        </>
+      )}
+      <MenuItem title="ログアウト" icon="👋">
+        <p className="mb-4 text-sm text-muted">ログアウトしますか？</p>
+        <Button variant="ghost" onClick={logout}>ログアウトする</Button>
+      </MenuItem>
     </div>
   );
 }
 
-type Profile = { nickname: string; role: "admin" | "member"; avatar: string | null; theme: "light" | "dark" };
+type Profile = { nickname: string; role: "admin" | "member"; avatar: string | null; theme: "light" | "dark"; themeColor: string | null };
 
 /** 画像を正方形に切り抜いて縮小し、JPEGにする（100KB以下になるまで画質を下げる） */
 async function compressAvatar(file: File): Promise<string> {
@@ -55,7 +76,8 @@ async function compressAvatar(file: File): Promise<string> {
   throw new Error("画像が大きすぎます。別の画像を選んでください");
 }
 
-function ProfileCard({ role, fallbackNickname }: { role: "admin" | "member"; fallbackNickname: string }) {
+function ProfileForm({ role, fallbackNickname }: { role: "admin" | "member"; fallbackNickname: string }) {
+  const router = useRouter();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [nick, setNick] = useState(fallbackNickname);
   const [error, setError] = useState<string | null>(null);
@@ -75,7 +97,7 @@ function ProfileCard({ role, fallbackNickname }: { role: "admin" | "member"; fal
     setBusy(true); setError(null); setDone(null);
     const r = await callApi<Profile>("PATCH", "/api/me/profile", body);
     setBusy(false);
-    if (r.ok) { setProfile(r.data); setNick(r.data.nickname); setDone(doneMsg); } else setError(r.message);
+    if (r.ok) { setProfile(r.data); setNick(r.data.nickname); setDone(doneMsg); router.refresh(); } else setError(r.message);
   }
   async function pick(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -89,7 +111,7 @@ function ProfileCard({ role, fallbackNickname }: { role: "admin" | "member"; fal
   }
 
   return (
-    <Card title="プロフィール">
+    <>
       <ErrorText message={error} />
       {done && <p role="status" className="mb-4 rounded-xl bg-accent-soft px-3 py-2 text-sm">{done}</p>}
       <div className="mb-4 flex items-center gap-4">
@@ -117,63 +139,67 @@ function ProfileCard({ role, fallbackNickname }: { role: "admin" | "member"; fal
         <p className="mb-3 text-xs text-muted">{role === "admin" ? "管理者" : "メンバー"}</p>
         <Button type="submit" busy={busy} disabled={!profile || nick.trim() === profile.nickname}>ニックネームを変更</Button>
       </form>
-    </Card>
+    </>
   );
 }
 
-function LettersCard({ role }: { role: "admin" | "member" }) {
-  const [counts, setCounts] = useState<{ unread: number; unseenResolutions: number } | null>(null);
-  useEffect(() => {
-    let alive = true;
-    callApi<{ unread: number; unseenResolutions: number }>("GET", "/api/letters/counts").then((r) => { if (alive && r.ok) setCounts(r.data); });
-    return () => { alive = false; };
-  }, []);
-  return (
-    <Card title="お便り">
-      <p className="mb-3 text-sm text-muted">エラーの報告や、ほしい機能を管理者に送れます。</p>
-      {counts && role === "admin" && counts.unread > 0 && <p className="mb-3 text-sm font-medium">未読のお便りが {counts.unread} 件あります。</p>}
-      {counts && role === "member" && counts.unseenResolutions > 0 && <p className="mb-3 text-sm font-medium">解決済みになったお便りが {counts.unseenResolutions} 件あります。</p>}
-      <div className="grid grid-cols-2 gap-2">
-        <Link href="/letters" className="inline-flex min-h-12 items-center justify-center rounded-xl border border-border bg-surface text-base font-semibold">お便りを見る</Link>
-        <Link href="/letters/new" className="inline-flex min-h-12 items-center justify-center rounded-xl bg-primary text-base font-semibold text-primary-text">送る</Link>
-      </div>
-    </Card>
-  );
-}
-
-function SettingsCard() {
+function SettingsForm() {
   const router = useRouter();
   const [theme, setTheme] = useState<"light" | "dark" | null>(null);
+  const [color, setColor] = useState<string | null>(null);
+  const [custom, setCustom] = useState(DEFAULT_COLOR);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
-    callApi<Profile>("GET", "/api/me/profile").then((r) => { if (alive && r.ok) setTheme(r.data.theme); });
+    callApi<Profile>("GET", "/api/me/profile").then((r) => {
+      if (!alive || !r.ok) return;
+      setTheme(r.data.theme); setColor(r.data.themeColor);
+      if (isHexColor(r.data.themeColor)) setCustom(r.data.themeColor);
+      setLoaded(true);
+    });
     return () => { alive = false; };
   }, []);
-  async function choose(t: "light" | "dark") {
+  async function save(body: { theme?: "light" | "dark"; themeColor?: string | null }) {
     setError(null);
-    const r = await callApi("PATCH", "/api/me/settings", { theme: t });
-    if (r.ok) { setTheme(t); router.refresh(); } else setError(r.message);
+    const r = await callApi<{ theme: "light" | "dark"; themeColor: string | null }>("PATCH", "/api/me/settings", body);
+    if (r.ok) { setTheme(r.data.theme); setColor(r.data.themeColor); router.refresh(); } else setError(r.message);
   }
+  const current = color ?? DEFAULT_COLOR;
   return (
-    <Card title="表示設定">
+    <>
       <ErrorText message={error} />
-      <Field label="色合い" group>
+      <Field label="テーマカラー" group hint="選ぶと、画面全体の色が変わります（あなたの画面だけ）">
+        <div className="flex flex-wrap gap-3" role="radiogroup" aria-label="テーマカラー">
+          {PRESET_COLORS.map((c) => (
+            <button key={c.color} type="button" role="radio" aria-checked={current === c.color} aria-label={c.name} disabled={!loaded}
+              onClick={() => { setCustom(c.color); void save({ themeColor: c.color }); }} style={{ backgroundColor: c.color }}
+              className={`h-11 w-11 rounded-full border-2 border-surface shadow-sm ${current === c.color ? "ring-4 ring-primary" : "ring-1 ring-border"}`} />
+          ))}
+        </div>
+        <div className="mt-4 flex items-center gap-3">
+          <input type="color" aria-label="好きな色を選ぶ" value={custom} onChange={(e) => setCustom(e.target.value)} disabled={!loaded}
+            className="h-12 w-16 cursor-pointer rounded-2xl border border-border bg-field p-1" />
+          <button type="button" disabled={!loaded} onClick={() => save({ themeColor: custom })}
+            className="min-h-12 flex-1 rounded-full border border-border bg-surface px-4 text-sm font-bold">この色にする</button>
+        </div>
+        {color && <button type="button" className="mt-3 min-h-11 text-sm text-accent-strong underline" onClick={() => save({ themeColor: null })}>標準の色にもどす</button>}
+      </Field>
+      <Field label="明るさ" group>
         <div className="grid grid-cols-2 gap-2">
-          {([["light", "ベージュ（標準）"], ["dark", "ダーク"]] as const).map(([v, l]) => (
-            <label key={v} className={`flex min-h-12 cursor-pointer items-center justify-center rounded-xl border text-sm ${theme === v ? "border-primary bg-accent-soft font-semibold" : "border-border bg-field"}`}>
-              <input type="radio" name="theme" className="sr-only" checked={theme === v} disabled={theme === null} onChange={() => choose(v)} />
+          {([["light", "ライト"], ["dark", "ダーク"]] as const).map(([v, l]) => (
+            <label key={v} className={`flex min-h-12 cursor-pointer items-center justify-center rounded-full border text-sm ${theme === v ? "border-primary bg-accent-soft font-bold" : "border-border bg-field"}`}>
+              <input type="radio" name="theme" className="sr-only" checked={theme === v} disabled={theme === null} onChange={() => save({ theme: v })} />
               {l}
             </label>
           ))}
         </div>
       </Field>
-      <p className="text-xs text-muted">この設定は、あなたの画面だけに反映されます。</p>
-    </Card>
+    </>
   );
 }
 
-function PasswordCard() {
+function PasswordForm() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -189,7 +215,7 @@ function PasswordCard() {
     if (r.ok) { setDone(true); form.reset(); } else setError(r.message);
   }
   return (
-    <Card title="パスワードの変更">
+    <>
       <ErrorText message={error} />
       {done && <p role="status" className="mb-4 rounded-xl bg-accent-soft px-3 py-2 text-sm">変更しました。ほかの端末のログインは解除されました。</p>}
       <form onSubmit={submit}>
@@ -198,11 +224,11 @@ function PasswordCard() {
         <Field label="新しいパスワード（もう一度）"><input name="confirm" type="password" autoComplete="new-password" required className={inputClass} /></Field>
         <Button type="submit" busy={busy}>パスワードを変更</Button>
       </form>
-    </Card>
+    </>
   );
 }
 
-function InviteCard() {
+function InviteForm() {
   const [info, setInfo] = useState<InviteInfo | null>(null);
   const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -238,7 +264,7 @@ function InviteCard() {
   }
 
   return (
-    <Card title="彼氏を招待する">
+    <>
       <ErrorText message={error} />
       {!info ? <p className="text-sm text-muted">読み込み中…</p> : info.memberExists ? (
         <p className="text-sm text-muted">2人とも登録済みです。</p>
@@ -260,11 +286,11 @@ function InviteCard() {
           {info.active && <div className="mt-3"><Button variant="ghost" onClick={revoke} busy={busy}>招待を取り消す</Button></div>}
         </>
       )}
-    </Card>
+    </>
   );
 }
 
-function RecoveryCard() {
+function RecoveryForm() {
   const [key, setKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -280,7 +306,7 @@ function RecoveryCard() {
   }
 
   return (
-    <Card title="復旧キー">
+    <>
       {key ? (
         <RecoveryKeyView recoveryKey={key} doneLabel="閉じる" onDone={() => setKey(null)} />
       ) : (
@@ -291,11 +317,11 @@ function RecoveryCard() {
           <Button type="submit" busy={busy}>復旧キーを作り直す</Button>
         </form>
       )}
-    </Card>
+    </>
   );
 }
 
-function BackupCard() {
+function BackupForm() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -321,7 +347,7 @@ function BackupCard() {
   }
 
   return (
-    <Card title="バックアップを書き出す">
+    <>
       <p className="mb-2 text-sm text-muted">二人のデータを、暗号化したファイルとして保存します。Supabase の無料プランには自動バックアップがないため、ときどき書き出して、パソコンやクラウドなど別の場所に保管してください。</p>
       <p className="mb-4 text-xs text-muted">パスワードやログイン情報は入りません。合言葉（パスフレーズ）は、このアプリには保存されません。忘れるとファイルを開けなくなるので、ログインのパスワードとは別のものを、安全な場所に控えてください。</p>
       <ErrorText message={error} />
@@ -338,6 +364,6 @@ function BackupCard() {
         </Field>
         <Button type="submit" busy={busy}>暗号化して書き出す</Button>
       </form>
-    </Card>
+    </>
   );
 }

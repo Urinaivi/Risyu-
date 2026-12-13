@@ -96,18 +96,26 @@ describe("解決・通知・非表示", () => {
 });
 
 describe("DBの保護", () => {
-  it("お便りの内容は変更・削除できない（DBが拒否）", async () => {
+  it("送信者・日時は変更できず、削除もできない。解決後は内容も変更できない（DBが拒否）", async () => {
     const id = (await send("partner", { title: "不変" })).body.letter.id;
-    await expect(h.q("update public.letters set body='改ざん' where id=$1", [id])).rejects.toThrow();
     await expect(h.q("update public.letters set sender_id=$2 where id=$1", [id, h.me.id])).rejects.toThrow();
+    await expect(h.q("update public.letters set created_at=now()-interval '1 day' where id=$1", [id])).rejects.toThrow();
+    await expect(h.q("update public.letter_edits set old_body='x'")).resolves.toBeDefined(); // 履歴がまだ無いので0件
+    await h.q("update public.letters set body='直し' where id=$1", [id]); // 未解決の本文変更は、履歴つきで許可
+    expect((await h.q("select old_body from public.letter_edits where letter_id=$1", [id]))[0].old_body).toContain("エラー");
+    await expect(h.q("update public.letter_edits set old_body='改ざん' where letter_id=$1", [id])).rejects.toThrow();
+    await expect(h.q("delete from public.letter_edits where letter_id=$1", [id])).rejects.toThrow();
     await expect(h.q("delete from public.letters where id=$1", [id])).rejects.toThrow();
     await expect(h.q("update public.letters set resolved_at=now() where id=$1", [id])).rejects.toThrow(); // 解決者なし
     await expect(h.q("update public.letters set resolution_seen_at=now() where id=$1", [id])).rejects.toThrow(); // 未解決で確認済み
     await expect(h.q("insert into public.letters (sender_id,type,title,body) values ($1,'bad','a','b')", [h.me.id])).rejects.toThrow();
+    await h.q("update public.letters set resolved_at=now(), resolved_by=$2 where id=$1", [id, h.me.id]);
+    await expect(h.q("update public.letters set body='解決後の改ざん' where id=$1", [id])).rejects.toThrow();
+
   });
   it("新しいテーブルはRLS有効", async () => {
-    const r = await h.q(`select relname, relrowsecurity from pg_class where relname in ('letters','user_settings')`);
-    expect(r).toHaveLength(2);
+    const r = await h.q(`select relname, relrowsecurity from pg_class where relname in ('letters','user_settings','letter_edits','push_config','push_subscriptions')`);
+    expect(r).toHaveLength(5);
     expect(r.every((x) => x.relrowsecurity)).toBe(true);
   });
 });
@@ -142,7 +150,17 @@ describe("マイページ：プロフィール・パスワード・表示設定"
     expect((await h.call(h.partner, "GET", "/api/me/profile")).body.theme).toBe("light");
     expect((await h.call(h.me, "PATCH", "/api/me/settings", { theme: "neon" })).status).toBe(400);
     expect((await h.q("select count(*)::int c from public.user_settings"))[0].c).toBe(1);
-  });
+    // テーマカラー：色だけ変えても、明るさは保たれる。大文字は小文字にそろえる。不正な値・空の送信は拒否
+    const color = await h.call(h.me, "PATCH", "/api/me/settings", { themeColor: "#5AA9EE" });
+    expect(color.body).toEqual({ theme: "dark", themeColor: "#5aa9ee" });
+    expect((await h.call(h.me, "PATCH", "/api/me/settings", { theme: "light" })).body).toEqual({ theme: "light", themeColor: "#5aa9ee" });
+    for (const bad of ["red", "#fff", "#12345g", "url(x)", 5, ""]) expect((await h.call(h.me, "PATCH", "/api/me/settings", { themeColor: bad })).status, String(bad)).toBe(400);
+    expect((await h.call(h.me, "PATCH", "/api/me/settings", {})).status).toBe(400);
+    expect((await h.call(h.me, "GET", "/api/me/profile")).body.themeColor).toBe("#5aa9ee");
+    expect((await h.call(h.partner, "GET", "/api/me/profile")).body.themeColor).toBeNull(); // 相手の画面には影響しない
+    expect((await h.call(h.me, "PATCH", "/api/me/settings", { themeColor: null })).body.themeColor).toBeNull();
+    await expect(h.q("update public.user_settings set theme_color = 'red'")).rejects.toThrow(); // DBの制約
+    });
   it("パスワード変更：今のパスワードが必要、方針チェック、ほかの端末は無効、新しいパスワードでログインできる", async () => {
     const login = async (nick: string, pw: string) => auth.loginHandler(new Request("http://app.test/api/auth/login", {
       method: "POST", headers: { host: "app.test", origin: "http://app.test", "content-type": "application/json", "x-real-ip": "10.0.0.77" },

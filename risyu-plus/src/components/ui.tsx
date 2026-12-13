@@ -1,11 +1,12 @@
 "use client";
-import { useId, useState } from "react";
+import Link from "next/link";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 export function Card({ title, children }: { title?: string; children: ReactNode }) {
   return (
-    <section className="w-full rounded-2xl border border-border bg-surface p-5 shadow-sm">
-      {title && <h2 className="mb-3 text-base font-semibold text-primary">{title}</h2>}
+    <section className="w-full rounded-3xl border border-border bg-surface p-5 shadow-sm">
+      {title && <h2 className="mb-3 flex items-center gap-2 text-base font-bold text-primary"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-accent" />{title}</h2>}
       {children}
     </section>
   );
@@ -33,17 +34,17 @@ export function Field({ label, hint, children, group }: { label: string; hint?: 
 }
 
 export const inputClass =
-  "w-full rounded-xl border border-border bg-field px-3 py-3 text-base outline-none focus:border-accent-strong focus:ring-2 focus:ring-accent-soft";
+  "w-full rounded-2xl border border-border bg-field px-4 py-3 text-base outline-none focus:border-accent-strong focus:ring-2 focus:ring-accent-soft";
 
 export function Button({ children, busy, variant = "primary", ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { busy?: boolean; variant?: "primary" | "ghost" | "danger" }) {
   const styles = {
     primary: "bg-primary text-primary-text",
-    ghost: "border border-border bg-surface text-text",
+    ghost: "border border-border bg-surface text-text shadow-none",
     danger: "bg-danger text-white",
   }[variant];
   return (
     <button {...rest} disabled={busy || rest.disabled}
-      className={`min-h-12 w-full rounded-xl px-4 py-3 text-base font-semibold disabled:opacity-60 ${styles}`}>
+      className={`min-h-12 w-full rounded-full px-5 py-3 text-base font-bold shadow-sm active:scale-[0.99] disabled:opacity-60 ${styles}`}>
       {busy ? "処理中…" : children}
     </button>
   );
@@ -77,5 +78,69 @@ export function ConfirmButton({ label, message, confirmLabel, onConfirm, busy, v
         <Button type="button" variant={variant} busy={busy} onClick={() => { setOpen(false); onConfirm(); }}>{confirmLabel}</Button>
       </div>
     </div>
+  );
+}
+
+/** 画面の下からせり上がる（PCでは中央に出る）ウィンドウ。Esc・外側タップ・「閉じる」で閉じる */
+export function Modal({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (open && !d.open) d.showModal();
+    if (!open && d.open) d.close();
+  }, [open]);
+  return (
+    <dialog ref={ref} aria-labelledby={titleId} onClose={onClose}
+      onClick={(e) => { if (e.target === ref.current) onClose(); }}
+      className="fixed inset-x-0 bottom-0 top-auto m-0 max-h-[92dvh] w-full max-w-none overflow-y-auto rounded-b-none rounded-t-[2rem] border border-border bg-surface p-0 text-text shadow-md backdrop:bg-black/40 sm:inset-auto sm:m-auto sm:max-w-md sm:rounded-[2rem]">
+      {open && (
+        <div className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <h2 id={titleId} className="flex items-center gap-2 text-lg font-bold text-primary">
+              <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-accent" />{title}
+            </h2>
+            <button type="button" onClick={onClose} aria-label="閉じる" className="flex h-11 min-w-11 items-center justify-center rounded-full bg-accent-soft px-3 text-sm font-bold">閉じる</button>
+          </div>
+          {children}
+        </div>
+      )}
+    </dialog>
+  );
+}
+
+/** メニューの1行。押すと、中身がモーダルで開く（開くたびに入力欄は空に戻る） */
+export function MenuItem({ title, description, icon, badge, children }: { title: string; description?: string; icon: string; badge?: number; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog"
+        className="flex min-h-16 w-full items-center gap-3 rounded-3xl border border-border bg-surface px-4 py-3 text-left shadow-sm active:scale-[0.99]">
+        <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xl">{icon}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-bold">{title}</span>
+          {description && <span className="block truncate text-xs text-muted">{description}</span>}
+        </span>
+        {badge ? <span className="rounded-full bg-primary px-2.5 py-0.5 text-xs font-bold text-primary-text" aria-label={`${badge}件`}>{badge}</span> : null}
+        <span aria-hidden="true" className="text-muted">›</span>
+      </button>
+      <Modal open={open} onClose={() => setOpen(false)} title={title}>{children}</Modal>
+    </>
+  );
+}
+
+/** メニューの1行（ほかの画面へ移動するリンク） */
+export function MenuLink({ href, title, description, icon, badge }: { href: string; title: string; description?: string; icon: string; badge?: number }) {
+  return (
+    <Link href={href} className="flex min-h-16 w-full items-center gap-3 rounded-3xl border border-border bg-surface px-4 py-3 shadow-sm active:scale-[0.99]">
+      <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xl">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-bold">{title}</span>
+        {description && <span className="block truncate text-xs text-muted">{description}</span>}
+      </span>
+      {badge ? <span className="rounded-full bg-primary px-2.5 py-0.5 text-xs font-bold text-primary-text" aria-label={`${badge}件`}>{badge}</span> : null}
+      <span aria-hidden="true" className="text-muted">›</span>
+    </Link>
   );
 }

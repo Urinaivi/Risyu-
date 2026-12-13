@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { notifyLogin } from "../push/service";
 import {
   createInvite,
   getInviteInfo,
@@ -63,7 +64,9 @@ export const joinHandler = api(async (req) => {
 export const loginHandler = api(async (req) => {
   assertSameOrigin(req);
   const body = await readJson(req, z.object({ nickname, password }));
-  return authedBody(await login(body, clientIp(req)));
+  const result = await login(body, clientIp(req));
+  await notifyLogin(result.user);
+  return authedBody(result);
 });
 
 export const recoverHandler = api(async (req) => {

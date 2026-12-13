@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MONEY_MESSAGE, notifyOthers } from "../push/service";
 import { GAS_LIMITS, parseTenths } from "../../lib/money-calc";
 import { ApiError } from "../errors";
 import { offsetsOfDebt } from "../money/offsets";
@@ -83,6 +84,11 @@ async function idParam(ctx: { params: Promise<{ id: string }> } | undefined): Pr
 type IdCtx = { params: Promise<{ id: string }> };
 
 const send = (r: { status: number; body: Record<string, unknown> }) => json(r.body, r.status);
+/** 登録が成功したとき（201）だけ、相手に通知する。通知の失敗は無視される */
+async function sendAndNotify(r: { status: number; body: Record<string, unknown>; replayed?: boolean }, me: string, what: string): Promise<Response> {
+  if (r.status === 201 && !r.replayed) await notifyOthers(me, "money", MONEY_MESSAGE(what));
+  return send(r);
+}
 
 // ---------- ハンドラ ----------
 export const listDebtsHandler = api(async (req) => {
@@ -97,9 +103,9 @@ export const createDebtHandler = api(async (req) => {
   const s = await requireSession(req, { write: true });
   const key = idemKey(req);
   const body = await readJson(req, z.object({ title, memo, entry }));
-  return send(await createDebt(s.user.id, key, `POST /debts ${JSON.stringify(body)}`, {
+  return sendAndNotify(await createDebt(s.user.id, key, `POST /debts ${JSON.stringify(body)}`, {
     title: body.title, memo: body.memo, entry: toEntryInput(body.entry),
-  }));
+  }), s.user.id, "お金の記録が追加されました");
 });
 
 export const getDebtHandler = api<IdCtx>(async (req, ctx) => {
@@ -137,9 +143,9 @@ export const addPaymentHandler = api<IdCtx>(async (req, ctx) => {
     memo,
   }));
   if (!body.full && body.amount === undefined) throw new ApiError("bad_request", "返済額を入力してください");
-  return send(await addPayment(s.user.id, id, key, `POST /debts/${id}/payments ${JSON.stringify(body)}`, {
+  return sendAndNotify(await addPayment(s.user.id, id, key, `POST /debts/${id}/payments ${JSON.stringify(body)}`, {
     full: body.full, amount: body.amount, paidOn: body.paidOn, memo: body.memo,
-  }));
+  }), s.user.id, "返済が記録されました");
 });
 
 export const voidPaymentHandler = api<IdCtx>(async (req, ctx) => {

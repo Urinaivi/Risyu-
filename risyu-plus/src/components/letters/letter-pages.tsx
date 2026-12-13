@@ -1,14 +1,15 @@
 "use client";
+import { Who } from "@/components/people";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { Button, Card, ConfirmButton, ErrorText, Field, inputClass } from "@/components/ui";
+import { Button, Card, ConfirmButton, ErrorText, Field, Modal, inputClass } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
 
 type LetterType = "error" | "request" | "other";
 type Letter = {
   id: string; type: LetterType; title: string; senderName: string; mine: boolean; createdAt: string;
-  readAt: string | null; resolvedAt: string | null; resolvedByName: string | null; hidden: boolean; body?: string;
+  readAt: string | null; resolvedAt: string | null; resolvedByName: string | null; hidden: boolean; editedAt: string | null; body?: string; edits?: { type: LetterType; title: string; body: string; editedAt: string }[];
 };
 type ListData = { letters: Letter[]; unread: number; unseenResolutions: number; role: "admin" | "member" };
 
@@ -68,7 +69,7 @@ export function LetterList() {
                 {!admin && !l.resolvedAt && (l.readAt ? <Chip>確認済み</Chip> : <Chip>送信済み</Chip>)}
               </span>
               <span className="block truncate font-medium">{l.title}</span>
-              <span className="block text-xs text-muted">{admin ? `${l.senderName}・` : ""}{fmt(l.createdAt)}</span>
+              <span className="block text-xs text-muted">{admin && <><Who name={l.senderName} size="xs" />・</>}{fmt(l.createdAt)}</span>
             </Link>
           </li>
         ))}
@@ -114,11 +115,49 @@ export function NewLetter() {
           <Field label="本文（1000文字まで）" hint={`${Array.from(body).length} / 1000 文字`}>
             <textarea name="body" rows={7} className={inputClass} value={body} maxLength={1000} required onChange={(e) => setBody(e.target.value)} />
           </Field>
-          <p className="mb-3 text-xs text-muted">パスワードなどの大事な情報は書かないでください。送ったあとは、内容を変更できません。</p>
+          <p className="mb-3 text-xs text-muted">パスワードなどの大事な情報は書かないでください。送ったあとも、解決される前なら編集できます（前の内容は履歴に残ります）。</p>
           <Button type="submit" busy={busy}>送る</Button>
         </form>
       </Card>
     </div>
+  );
+}
+
+// ---------- 編集 ----------
+function EditForm({ letter, onDone }: { letter: Letter; onDone: (l: Letter) => void }) {
+  const [type, setType] = useState<LetterType>(letter.type);
+  const [title, setTitle] = useState(letter.title);
+  const [body, setBody] = useState(letter.body ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true); setError(null);
+    const r = await callApi<{ letter: Letter }>("PATCH", `/api/letters/${letter.id}`, { type, title, body });
+    setBusy(false);
+    if (r.ok) onDone(r.data.letter); else setError(r.message);
+  }
+  return (
+    <form onSubmit={save}>
+      <ErrorText message={error} />
+      <Field label="種類" group>
+        <div className="grid grid-cols-3 gap-1">
+          {(Object.keys(TYPE_LABEL) as LetterType[]).map((t) => (
+            <label key={t} className={`flex min-h-12 cursor-pointer items-center justify-center rounded-2xl border text-center text-sm ${type === t ? "border-primary bg-accent-soft font-semibold" : "border-border bg-field"}`}>
+              <input type="radio" name="edit-type" className="sr-only" checked={type === t} onChange={() => setType(t)} />
+              {TYPE_LABEL[t]}
+            </label>
+          ))}
+        </div>
+      </Field>
+      <Field label="題名（50文字まで）"><input name="title" className={inputClass} value={title} maxLength={50} required onChange={(e) => setTitle(e.target.value)} /></Field>
+      <Field label="本文（1000文字まで）" hint={`${Array.from(body).length} / 1000 文字`}>
+        <textarea name="body" rows={7} className={inputClass} value={body} maxLength={1000} required onChange={(e) => setBody(e.target.value)} />
+      </Field>
+      <p className="mb-3 text-xs text-muted">直す前の内容は、履歴として残ります。管理者には「修正されました」と通知されます。</p>
+      <Button type="submit" busy={busy}>保存する</Button>
+    </form>
   );
 }
 
@@ -129,6 +168,7 @@ export function LetterDetail({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
 
   const load = useCallback(async () => {
     const [r, l] = await Promise.all([
@@ -180,15 +220,39 @@ export function LetterDetail({ id }: { id: string }) {
           <Chip>{TYPE_LABEL[letter.type]}</Chip>
           {letter.resolvedAt ? <Chip>解決済み</Chip> : <Chip>未解決</Chip>}
           {letter.hidden && <Chip>非表示</Chip>}
+          {letter.editedAt && <Chip>編集済み</Chip>}
         </div>
         <h1 className="break-words text-lg font-semibold">{letter.title}</h1>
-        <p className="mb-3 text-xs text-muted">{letter.senderName}・{fmt(letter.createdAt)}</p>
+        <p className="mb-3 text-xs text-muted"><Who name={letter.senderName} size="xs" />・{fmt(letter.createdAt)}</p>
         <p className="whitespace-pre-wrap break-words rounded-xl bg-field p-3 text-sm">{letter.body}</p>
         <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs text-muted">
           <dt>確認</dt><dd>{letter.readAt ? fmt(letter.readAt) : "まだ確認されていません"}</dd>
           {letter.resolvedAt && <><dt>解決</dt><dd>{fmt(letter.resolvedAt)}（{letter.resolvedByName}）</dd></>}
+          {letter.editedAt && <><dt>編集</dt><dd>{fmt(letter.editedAt)}</dd></>}
         </dl>
       </Card>
+      {letter.mine && !letter.resolvedAt && !letter.hidden && (
+        <>
+          <Button type="button" variant="ghost" onClick={() => setEditing(true)}>✏️ 編集する</Button>
+          <Modal open={editing} onClose={() => setEditing(false)} title="お便りを編集">
+            <EditForm letter={letter} onDone={(l) => { setLetter(l); setEditing(false); }} />
+          </Modal>
+        </>
+      )}
+      {letter.edits && letter.edits.length > 0 && (
+        <details className="rounded-3xl border border-border bg-surface p-4 text-sm">
+          <summary className="min-h-11 cursor-pointer font-bold">編集の履歴（{letter.edits.length}件）</summary>
+          <ol className="mt-2 flex flex-col gap-3">
+            {letter.edits.map((e) => (
+              <li key={e.editedAt} className="rounded-2xl bg-field p-3">
+                <p className="mb-1 text-xs text-muted">{fmt(e.editedAt)} に直す前の内容（{TYPE_LABEL[e.type]}）</p>
+                <p className="break-words font-semibold">{e.title}</p>
+                <p className="whitespace-pre-wrap break-words">{e.body}</p>
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
       {admin && !letter.hidden && (
         <div className="flex flex-col gap-2">
           {letter.resolvedAt ? (

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  createLetter, getLetter, hideLetter, letterCounts, listLetters, LETTER_TYPES, markRead, markResolutionsSeen,
+  createLetter, editLetter, getLetter, hideLetter, letterCounts, listLetters, LETTER_TYPES, markRead, markResolutionsSeen,
   resolveLetter, unresolveLetter, type LetterView,
 } from "../letters/service";
 import { ApiError } from "../errors";
@@ -36,6 +36,11 @@ export const letterCreateHandler = api(async (req) => {
 export const letterGetHandler = api<Ctx>(async (req, ctx) => {
   const s = await requireSession(req);
   return json({ letter: await getLetter(s.user, (await ctx.params).id) });
+});
+export const letterEditHandler = api<Ctx>(async (req, ctx) => {
+  const s = await requireSession(req, { write: true });
+  const b = await readJson(req, letterBody);
+  return json({ letter: await editLetter(s.user, (await ctx.params).id, b) });
 });
 const action = (fn: typeof markRead) =>
   api<Ctx>(async (req, ctx) => {

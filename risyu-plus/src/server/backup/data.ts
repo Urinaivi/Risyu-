@@ -30,10 +30,11 @@ export const TABLES: TableDef[] = [
   { name: "wish_items", modes: BOTH },
   { name: "user_settings", modes: BOTH },
   { name: "letters", modes: BOTH },
+  { name: "letter_edits", modes: BOTH },
 ];
 
 // 一時的な情報なので、どのバックアップにも入れない（ログイン状態・試行回数・二重送信防止の記録）
-export const EXCLUDED_TABLES = ["sessions", "login_attempts", "idempotency_keys"];
+export const EXCLUDED_TABLES = ["sessions", "login_attempts", "idempotency_keys", "push_config", "push_subscriptions"];
 
 // アプリ内の書き出しでは、パスワードのハッシュも入れない。戻したあとは、PCのスクリプトで新しいパスワードを決める
 export const LOCKED_PASSWORD_HASH = "$argon2id$locked-until-password-is-reset";

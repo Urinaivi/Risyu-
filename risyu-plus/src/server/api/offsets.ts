@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError } from "../errors";
+import { MONEY_MESSAGE, notifyOthers } from "../push/service";
 import { api, json, readJson, requireSession } from "../http";
 import { executeOffset, executeReversal, getOffset, listOffsets, previewOffset, previewReversal } from "../money/offsets";
 
@@ -38,6 +39,7 @@ export const offsetExecuteHandler = api(async (req) => {
   const key = idemKey(req);
   const body = await readJson(req, z.object({ expectedVersion: z.number().int().min(0) }));
   const r = await executeOffset(s.user.id, key, `POST /offsets ${JSON.stringify(body)}`, body.expectedVersion);
+  if (r.status === 201 && !r.replayed) await notifyOthers(s.user.id, "money", MONEY_MESSAGE("相殺が実行されました"));
   return json(r.body, r.status);
 });
 
@@ -60,5 +62,6 @@ export const reversalExecuteHandler = api<IdCtx>(async (req, ctx) => {
     debtId: uuid.nullable().default(null),
   }));
   const r = await executeReversal(s.user.id, id, body.debtId, key, `POST /offsets/${id}/reversals ${JSON.stringify(body)}`, body.expectedVersion);
+  if (r.status === 201 && !r.replayed) await notifyOthers(s.user.id, "money", MONEY_MESSAGE("相殺が取り消されました"));
   return json(r.body, r.status);
 });
