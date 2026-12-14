@@ -17,12 +17,12 @@ export async function balanceOf(tx: Tx, userId: string): Promise<number> {
 }
 export async function addLedger(
   tx: Tx,
-  e: { userId: string; kind: "earn" | "adjust" | "spend" | "refund"; amount: number; forDate: string | null; note: string; by: string },
+  e: { userId: string; kind: "earn" | "adjust" | "spend" | "refund"; amount: number; forDate: string | null; note: string; by: string; ticketId?: string },
 ): Promise<number> {
   const after = (await balanceOf(tx, e.userId)) + e.amount;
   await tx.query(
-    `insert into public.points_ledger (user_id, kind, amount, balance_after, for_date, note, created_by) values ($1,$2,$3,$4,$5,$6,$7)`,
-    [e.userId, e.kind, e.amount, after, e.forDate, e.note, e.by],
+    `insert into public.points_ledger (user_id, kind, amount, balance_after, for_date, note, created_by, ticket_id) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+    [e.userId, e.kind, e.amount, after, e.forDate, e.note, e.by, e.ticketId ?? null],
   );
   return after;
 }

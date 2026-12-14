@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { callApi } from "@/lib/api-client";
 import { Button, ErrorText } from "@/components/ui";
 
-type State = { publicKey: string; prefs: { letters: boolean; money: boolean; login: boolean }; devices: number };
+type State = { publicKey: string; prefs: { letters: boolean; money: boolean; login: boolean; points: boolean }; devices: number };
 type Support = "checking" | "ok" | "needs-home-screen" | "unsupported";
 
 function keyBytes(b64url: string): Uint8Array<ArrayBuffer> {
@@ -18,6 +18,7 @@ const same = (a: ArrayBuffer | null, b: Uint8Array) => !!a && new Uint8Array(a).
 const LABELS = [
   ["letters", "お便り", "お便りが届いたとき・解決したとき"],
   ["money", "お金", "お金の記録・返済・相殺があったとき"],
+  ["points", "ポイカツ", "ご褒美券の使用申請・承認、ご褒美案の申請があったとき"],
   ["login", "ログイン", "相手がログインしたとき（6時間に1回まで）"],
 ] as const;
 
@@ -98,7 +99,7 @@ export function NotifySettings() {
     setBusy(false);
     if (r.ok) setInfo("テスト通知を送りました。数秒待っても届かないときは、一度オフにして、もう一度オンにしてください"); else setError(r.message);
   }
-  async function toggle(k: "letters" | "money" | "login") {
+  async function toggle(k: "letters" | "money" | "login" | "points") {
     if (!state) return;
     const next = !state.prefs[k];
     setState({ ...state, prefs: { ...state.prefs, [k]: next } });

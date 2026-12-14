@@ -4,13 +4,14 @@ import { Who } from "@/components/people";
 import { Button, Card, ErrorText, Field, Modal, inputClass } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
 import { formatYen } from "@/lib/money-calc";
+import { InboxCards, TicketsModal, type Inbox } from "./tickets";
 
 type Day = { date: string; state: "cleared" | "missed" | "today" | "future"; cleared: boolean };
 type Home = {
   today: string; weekStart: string; goal: { dailyLimit: number | null; weeklyLimit: number | null } | null;
   todayCleared: boolean; streak: number; points: number; nextAward: number; week: Day[];
   partner: { id: string; nickname: string; streak: number; todayCleared: boolean; hasGoal: boolean; points: number } | null;
-  isAdmin: boolean;
+  isAdmin: boolean; inbox: Inbox;
 };
 type LedgerItem = { id: string; kind: "earn" | "adjust" | "spend" | "refund"; amount: number; balanceAfter: number; forDate: string | null; note: string; createdAt: string };
 
@@ -92,6 +93,7 @@ export function PointsHome() {
   const [msg, setMsg] = useState<string | null>(null);
   const [history, setHistory] = useState(false);
   const [goalOpen, setGoalOpen] = useState(false);
+  const [tickets, setTickets] = useState(false);
 
   const load = useCallback(async () => {
     const r = await callApi<Home>("GET", "/api/points/home");
@@ -127,6 +129,8 @@ export function PointsHome() {
       </div>
       <ErrorText message={error} />
       {msg && <p role="status" className="rounded-2xl bg-accent-soft px-4 py-3 text-sm font-semibold">{msg}</p>}
+
+      <InboxCards inbox={home.inbox} onChanged={(m) => { if (m) setMsg(m); void load(); }} />
 
       <Card title="今週の目標">
         {goalText ? (
@@ -166,6 +170,8 @@ export function PointsHome() {
         </ol>
       </Card>
 
+      <Button type="button" onClick={() => setTickets(true)}>🎁 ご褒美券</Button>
+
       {home.partner && (
         <Card title="相手の様子">
           <div className="flex items-center justify-between gap-2 text-sm">
@@ -178,6 +184,7 @@ export function PointsHome() {
         </Card>
       )}
 
+      <TicketsModal open={tickets} onClose={() => { setTickets(false); void load(); }} points={home.points} onChanged={(m) => { if (m) setMsg(m); void load(); }} />
       <Modal open={history} onClose={() => setHistory(false)} title="ポイント履歴">{history && <History />}</Modal>
       <Modal open={goalOpen} onClose={() => setGoalOpen(false)} title="今週の目標">
         {goalOpen && <GoalForm onSaved={(h) => { setHome(h); setGoalOpen(false); setMsg("今週の目標を決めました。がんばろう！"); }} />}

@@ -26,6 +26,7 @@ type Home = {
   canEditCycle: boolean;
   wishes: { mine: { openCount: number; top: Wish[] }; partner: { openCount: number; top: Wish[] } };
   letters: { role: "admin" | "member"; unread: number; unseenResolutions: number };
+  points: { requests: number; notices: number };
 };
 
 const WEEK = ["日", "月", "火", "水", "木", "金", "土"];
@@ -70,6 +71,16 @@ export function HomeView() {
     <div className="flex flex-col gap-4">
       <h1 className="flex items-center gap-2 text-xl font-bold text-primary"><Avatar person={me} size="md" />ようこそ、{data.me.nickname}さん</h1>
 
+      {data.points.requests > 0 && (
+        <Link href="/points" className="block rounded-2xl border border-accent bg-accent-soft p-4 text-sm font-medium">
+          🎁 ご褒美券の使用申請が {data.points.requests} 件届いています。開いて確認する →
+        </Link>
+      )}
+      {data.points.notices > 0 && (
+        <Link href="/points" className="block rounded-2xl border border-accent bg-accent-soft p-4 text-sm font-medium">
+          🎉 ご褒美券の使用が承認されました。開いて確認する →
+        </Link>
+      )}
       {l.role === "member" && l.unseenResolutions > 0 && (
         <Link href="/letters" className="block rounded-2xl border border-accent bg-accent-soft p-4 text-sm font-medium">
           送ったお便りが解決済みになりました（{l.unseenResolutions}件）。開いて確認する →

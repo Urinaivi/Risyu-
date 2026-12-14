@@ -31,8 +31,14 @@ export const TABLES: TableDef[] = [
   { name: "user_settings", modes: BOTH },
   { name: "letters", modes: BOTH },
   { name: "letter_edits", modes: BOTH },
+  { name: "points_meta", modes: BOTH },
+  { name: "points_catalog", modes: BOTH },
+  { name: "points_proposals", modes: BOTH },
   { name: "points_weekly_goals", modes: BOTH },
   { name: "points_daily_clears", modes: BOTH },
+  { name: "points_tickets", modes: BOTH },
+  { name: "points_ticket_requests", modes: BOTH },
+  { name: "points_notices", modes: BOTH },
   { name: "points_ledger", modes: BOTH },
 ];
 

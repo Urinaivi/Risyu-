@@ -83,6 +83,14 @@ export async function bootstrap(): Promise<Harness> {
     const la = path.match(/^\/api\/letters\/[^/]+\/(read|resolve|unresolve|hide)$/);
     if (la) return { read: letters.letterReadHandler, resolve: letters.letterResolveHandler, unresolve: letters.letterUnresolveHandler, hide: letters.letterHideHandler }[la[1] as "read"];
     if (/^\/api\/letters\/[^/]+$/.test(path)) return method === "PATCH" ? letters.letterEditHandler : letters.letterGetHandler;
+    if (path === "/api/points/catalog") return points.pointsCatalogHandler;
+    if (path === "/api/points/tickets") return method === "GET" ? points.pointsTicketsHandler : points.pointsExchangeHandler;
+    if (path === "/api/points/proposals") return points.pointsProposalHandler;
+    const pt = path.match(/^\/api\/points\/tickets\/[^/]+\/(cancel|request|withdraw)$/);
+    if (pt) return { cancel: points.pointsTicketCancelHandler, request: points.pointsTicketRequestHandler, withdraw: points.pointsTicketWithdrawHandler }[pt[1] as "cancel"];
+    if (/^\/api\/points\/tickets\/[^/]+$/.test(path)) return points.pointsTicketGetHandler;
+    if (/^\/api\/points\/requests\/[^/]+\/approve$/.test(path)) return points.pointsRequestApproveHandler;
+    if (/^\/api\/points\/notices\/[^/]+\/read$/.test(path)) return points.pointsNoticeReadHandler;
     if (path === "/api/points/home") return points.pointsHomeHandler;
     if (path === "/api/points/ledger") return points.pointsLedgerHandler;
     if (path === "/api/points/goal") return points.pointsGoalHandler;
@@ -111,7 +119,7 @@ export async function bootstrap(): Promise<Harness> {
     throw new Error("unknown route " + path);
   };
   const call: Harness["call"] = async (u, method, path, body, opts = {}) => {
-    const id = (path.match(/\/(?:debts|payments|offsets|memos|periods|spotting|wishes|letters)\/([^/?]+)/) ?? [])[1];
+    const id = (path.match(/\/(?:debts|payments|offsets|memos|periods|spotting|wishes|letters|tickets|requests|notices)\/([^/?]+)/) ?? [])[1];
     const res = await route(method, path.split("?")[0])(mkReq(method, path, u, body, opts), id ? { params: Promise.resolve({ id }) } : undefined);
     const raw = Buffer.from(await res.arrayBuffer());
     let parsed: any = null;

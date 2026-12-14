@@ -24,7 +24,7 @@ export const pushUnsubscribeHandler = api(async (req) => {
 export const pushPrefsHandler = api(async (req) => {
   const s = await requireSession(req, { write: true });
   const b = await readJson(req, z.object({
-    letters: z.boolean().optional(), money: z.boolean().optional(), login: z.boolean().optional(),
+    letters: z.boolean().optional(), money: z.boolean().optional(), login: z.boolean().optional(), points: z.boolean().optional(),
   }));
   return json({ prefs: await setPrefs(s.user, b) });
 });

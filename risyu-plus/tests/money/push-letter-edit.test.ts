@@ -26,7 +26,7 @@ describe("通知の登録", () => {
     const r = await h.call(h.me, "GET", "/api/push/config");
     expect(r.status).toBe(200);
     expect(r.body.publicKey).toMatch(/^[A-Za-z0-9_-]{80,}$/);
-    expect(r.body).toMatchObject({ prefs: { letters: true, money: true, login: true }, devices: 0 });
+    expect(r.body).toMatchObject({ prefs: { letters: true, money: true, login: true, points: true }, devices: 0 });
     const row = (await h.q("select * from public.push_config"))[0];
     expect(row.public_key).toBe(r.body.publicKey);
     expect(row.private_key_enc).toMatch(/^[\w-]+\.[\w-]+\.[\w-]+$/);
@@ -80,7 +80,7 @@ describe("通知の登録", () => {
 describe("通知の種類ごとの設定", () => {
   it("受け取る・受け取らないを、自分の分だけ切り替えられる", async () => {
     const r = await h.call(h.partner, "PATCH", "/api/push/prefs", { money: false });
-    expect(r.body.prefs).toEqual({ letters: true, money: false, login: true });
+    expect(r.body.prefs).toEqual({ letters: true, money: false, login: true, points: true });
     expect((await h.call(h.me, "GET", "/api/push/config")).body.prefs.money).toBe(true);
     expect((await h.call(h.partner, "PATCH", "/api/push/prefs", { money: "no" })).status).toBe(400);
     await h.call(h.partner, "PATCH", "/api/push/prefs", { money: true });

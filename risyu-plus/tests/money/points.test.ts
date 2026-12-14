@@ -97,7 +97,7 @@ describe("クリアとポイント", () => {
   it("残高を直接変える口はない（APIにも無い）", async () => {
     // ポイントを足したり決めたりするAPIは存在しない（あるのは 目標・クリア・履歴の閲覧・ホーム だけ）
     const dirs = readdirSync(join(process.cwd(), "src/app/api/points")).sort();
-    expect(dirs).toEqual(["clear", "goal", "home", "ledger"]);
+    expect(dirs).toEqual(["catalog", "clear", "goal", "home", "ledger", "notices", "proposals", "requests", "tickets"]); // 残高を直接動かすものは無い
     expect((await clear("partner")).status).toBe(409); // 目標なし
     expect(await total(h.partner.id)).toBe(0);
   });

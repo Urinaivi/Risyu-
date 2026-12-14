@@ -2,6 +2,7 @@ import { query } from "../db";
 import type { AuthUser } from "../auth/session";
 import { getSummary, listDebts } from "../money/service";
 import { letterCounts } from "../letters/service";
+import { getInbox } from "../points/tickets";
 import { averagePeriodDays, predictCycle } from "../../lib/cycle-calc";
 import { jstToday } from "../../lib/date";
 
@@ -21,7 +22,7 @@ export async function getHome(user: AuthUser) {
   const wishCountSql = (own: boolean) =>
     `select count(*)::int as c from public.wish_items where owner_id ${own ? "=" : "<>"} $1 and not purchased`;
 
-  const [summary, open, recent, periods, mineTop, theirTop, mineCount, theirCount, letters] = await Promise.all([
+  const [summary, open, recent, periods, mineTop, theirTop, mineCount, theirCount, letters, pointsInbox] = await Promise.all([
     getSummary(user.id),
     listDebts("open"),
     query<MemoRow>(recentSql, [today]),
@@ -33,6 +34,7 @@ export async function getHome(user: AuthUser) {
     query<{ c: number }>(wishCountSql(true), [user.id]),
     query<{ c: number }>(wishCountSql(false), [user.id]),
     letterCounts(user),
+    getInbox(user),
   ]);
 
   const cycle = predictCycle(periods.map((p) => p.s), today);
@@ -64,5 +66,6 @@ export async function getHome(user: AuthUser) {
       partner: { openCount: theirCount[0].c, top: theirTop.map(wish) },
     },
     letters: { role: user.role, unread: letters.unread, unseenResolutions: letters.unseenResolutions },
+    points: { requests: pointsInbox.requests.length, notices: pointsInbox.notices.filter((n) => n.kind === "approved").length },
   };
 }

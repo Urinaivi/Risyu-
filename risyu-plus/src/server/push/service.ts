@@ -13,8 +13,8 @@ import type { AuthUser } from "../auth/session";
 // ・通知は「おまけ」。送れなくても、元の操作（お便りを送る・お金を記録する）は失敗させない
 // ・届け先は、決まった配信サービス（Apple / Google / Mozilla / Microsoft）だけに限る
 
-export type Category = "letters" | "money" | "login";
-const COLUMN: Record<Category, string> = { letters: "notify_letters", money: "notify_money", login: "notify_login" };
+export type Category = "letters" | "money" | "login" | "points";
+const COLUMN: Record<Category, string> = { letters: "notify_letters", money: "notify_money", login: "notify_login", points: "notify_points" };
 export type PushMessage = { title: string; body: string; url: string; tag?: string };
 export type Sub = { endpoint: string; p256dh: string; auth: string };
 export type Vapid = { publicKey: string; privateKey: string };
@@ -172,20 +172,20 @@ export async function notifyLogin(user: { id: string; nickname: string }): Promi
 }
 
 // ---------- 登録・設定 ----------
-export type Prefs = { letters: boolean; money: boolean; login: boolean };
+export type Prefs = { letters: boolean; money: boolean; login: boolean; points: boolean };
 
 export async function getPushState(user: AuthUser): Promise<{ publicKey: string; prefs: Prefs; devices: number }> {
   const vapid = await getVapid(); // 鍵の作り直しで登録が消えることがあるので、先に済ませる
   const rows = await
-    query<{ letters: boolean; money: boolean; login: boolean; devices: number }>(
+    query<{ letters: boolean; money: boolean; login: boolean; points: boolean; devices: number }>(
       `select coalesce(s.notify_letters, true) as letters, coalesce(s.notify_money, true) as money,
-              coalesce(s.notify_login, true) as login,
+              coalesce(s.notify_login, true) as login, coalesce(s.notify_points, true) as points,
               (select count(*)::int from public.push_subscriptions p where p.user_id = $1) as devices
          from (select 1) x left join public.user_settings s on s.user_id = $1`,
       [user.id],
     );
   const r = rows[0];
-  return { publicKey: vapid.publicKey, prefs: { letters: r.letters, money: r.money, login: r.login }, devices: r.devices };
+  return { publicKey: vapid.publicKey, prefs: { letters: r.letters, money: r.money, login: r.login, points: r.points }, devices: r.devices };
 }
 
 const MAX_DEVICES = 10;
@@ -211,12 +211,12 @@ export async function unsubscribe(user: AuthUser, endpoint: string): Promise<voi
 
 export async function setPrefs(user: AuthUser, p: Partial<Prefs>): Promise<Prefs> {
   const cur = (await getPushState(user)).prefs;
-  const n = { letters: p.letters ?? cur.letters, money: p.money ?? cur.money, login: p.login ?? cur.login };
+  const n = { letters: p.letters ?? cur.letters, money: p.money ?? cur.money, login: p.login ?? cur.login, points: p.points ?? cur.points };
   await query(
-    `insert into public.user_settings (user_id, notify_letters, notify_money, notify_login) values ($1,$2,$3,$4)
+    `insert into public.user_settings (user_id, notify_letters, notify_money, notify_login, notify_points) values ($1,$2,$3,$4,$5)
      on conflict (user_id) do update set notify_letters = excluded.notify_letters,
-       notify_money = excluded.notify_money, notify_login = excluded.notify_login`,
-    [user.id, n.letters, n.money, n.login],
+       notify_money = excluded.notify_money, notify_login = excluded.notify_login, notify_points = excluded.notify_points`,
+    [user.id, n.letters, n.money, n.login, n.points],
   );
   return n;
 }
