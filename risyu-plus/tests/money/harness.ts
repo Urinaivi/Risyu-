@@ -83,6 +83,12 @@ export async function bootstrap(): Promise<Harness> {
     const la = path.match(/^\/api\/letters\/[^/]+\/(read|resolve|unresolve|hide)$/);
     if (la) return { read: letters.letterReadHandler, resolve: letters.letterResolveHandler, unresolve: letters.letterUnresolveHandler, hide: letters.letterHideHandler }[la[1] as "read"];
     if (/^\/api\/letters\/[^/]+$/.test(path)) return method === "PATCH" ? letters.letterEditHandler : letters.letterGetHandler;
+    if (path === "/api/points/admin") return points.pointsAdminHandler;
+    if (path === "/api/points/admin/catalog") return points.pointsAdminCatalogCreateHandler;
+    if (/^\/api\/points\/admin\/catalog\/[^/]+$/.test(path)) return points.pointsAdminCatalogItemHandler;
+    if (/^\/api\/points\/admin\/proposals\/[^/]+\/approve$/.test(path)) return points.pointsAdminApproveHandler;
+    if (/^\/api\/points\/admin\/proposals\/[^/]+\/reject$/.test(path)) return points.pointsAdminRejectHandler;
+    if (path === "/api/points/admin/clears") return method === "GET" ? points.pointsAdminClearsHandler : points.pointsAdminClearSetHandler;
     if (path === "/api/points/catalog") return points.pointsCatalogHandler;
     if (path === "/api/points/tickets") return method === "GET" ? points.pointsTicketsHandler : points.pointsExchangeHandler;
     if (path === "/api/points/proposals") return points.pointsProposalHandler;
@@ -119,7 +125,7 @@ export async function bootstrap(): Promise<Harness> {
     throw new Error("unknown route " + path);
   };
   const call: Harness["call"] = async (u, method, path, body, opts = {}) => {
-    const id = (path.match(/\/(?:debts|payments|offsets|memos|periods|spotting|wishes|letters|tickets|requests|notices)\/([^/?]+)/) ?? [])[1];
+    const id = (path.match(/\/(?:debts|payments|offsets|memos|periods|spotting|wishes|letters|tickets|requests|notices|catalog|proposals)\/([^/?]+)/) ?? [])[1];
     const res = await route(method, path.split("?")[0])(mkReq(method, path, u, body, opts), id ? { params: Promise.resolve({ id }) } : undefined);
     const raw = Buffer.from(await res.arrayBuffer());
     let parsed: any = null;

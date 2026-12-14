@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { getHome, getLedger, setGoal, setTodayClear } from "../points/service";
+import {
+  adminOverview, adminClears, approveProposal, createCatalogItem, deleteCatalogItem, rejectProposal, updateCatalogItem,
+} from "../points/admin";
+import { adminSetClear, getHome, getLedger, setGoal, setTodayClear } from "../points/service";
 import {
   approveRequest, cancelTicket, createProposal, exchange, getInbox, getTicket, listCatalog, listTickets, readNotice,
   requestUse, withdrawRequest,
@@ -99,4 +102,49 @@ export const pointsProposalHandler = api(async (req) => {
   }));
   await createProposal(s.user, b);
   return json({ ok: true }, 201);
+});
+
+// ---------- 管理者（ご褒美管理者） ----------
+const costField = z.number({ error: "必要なポイントは数字で入力してください" }).int("必要なポイントは整数で入力してください")
+  .min(1, "必要なポイントは1以上にしてください").max(1_000_000, "必要なポイントが大きすぎます");
+const itemBody = z.object({
+  name: text("ご褒美券の名前", 30), description: text("ご褒美の内容", 300), cost: costField,
+  released: z.boolean({ error: "公開するかどうかを指定してください" }),
+});
+export const pointsAdminHandler = api(async (req) => {
+  const s = await requireSession(req, { admin: true });
+  return json(await adminOverview(s.user));
+});
+export const pointsAdminCatalogCreateHandler = api(async (req) => {
+  const s = await requireSession(req, { write: true, admin: true });
+  return json({ item: await createCatalogItem(s.user, await readJson(req, itemBody)) }, 201);
+});
+export const pointsAdminCatalogItemHandler = api<Ctx>(async (req, ctx) => {
+  const s = await requireSession(req, { write: true, admin: true });
+  const id = (await ctx.params).id;
+  if (req.method === "DELETE") { await deleteCatalogItem(s.user, id); return json({ ok: true }); }
+  return json({ item: await updateCatalogItem(s.user, id, await readJson(req, itemBody)) });
+});
+export const pointsAdminApproveHandler = api<Ctx>(async (req, ctx) => {
+  const s = await requireSession(req, { write: true, admin: true });
+  const b = await readJson(req, z.object({ name: text("ご褒美券の名前", 30), description: text("ご褒美の内容", 300), cost: costField }));
+  return json({ item: await approveProposal(s.user, (await ctx.params).id, b) });
+});
+export const pointsAdminRejectHandler = api<Ctx>(async (req, ctx) => {
+  const s = await requireSession(req, { write: true, admin: true });
+  await rejectProposal(s.user, (await ctx.params).id);
+  return json({ ok: true });
+});
+export const pointsAdminClearsHandler = api(async (req) => {
+  const s = await requireSession(req, { admin: true });
+  return json(await adminClears(s.user));
+});
+export const pointsAdminClearSetHandler = api(async (req) => {
+  const s = await requireSession(req, { write: true, admin: true });
+  const b = await readJson(req, z.object({
+    userId: z.string({ error: "対象の人を選んでください" }), day: z.string({ error: "日付を選んでください" }),
+    cleared: z.boolean({ error: "クリアかどうかを指定してください" }),
+  }));
+  await adminSetClear(s.user, b.userId, b.day, b.cleared);
+  return json(await adminClears(s.user));
 });

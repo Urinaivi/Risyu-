@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Who } from "@/components/people";
 import { Button, Card, ErrorText, Field, Modal, inputClass } from "@/components/ui";
@@ -171,6 +172,9 @@ export function PointsHome() {
       </Card>
 
       <Button type="button" onClick={() => setTickets(true)}>🎁 ご褒美券</Button>
+      {home.isAdmin && (
+        <Link href="/points/admin" className="flex min-h-11 items-center justify-center rounded-full border border-border bg-surface px-4 text-sm font-bold text-primary shadow-sm">🛠 ポイカツ管理（管理者）</Link>
+      )}
 
       {home.partner && (
         <Card title="相手の様子">
