@@ -80,3 +80,14 @@ html {
 body {
   min-height: 100dvh;
 }
+
+/* ガチャの演出 */
+@keyframes gacha-pop { 0% { transform: scale(.6); opacity: 0 } 70% { transform: scale(1.06); opacity: 1 } 100% { transform: scale(1) } }
+@keyframes gacha-spark { 0%, 100% { transform: translateY(0) scale(1); opacity: .6 } 50% { transform: translateY(-6px) scale(1.2); opacity: 1 } }
+@keyframes gacha-glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(236, 72, 153, .0) } 50% { box-shadow: 0 0 18px 4px rgba(236, 72, 153, .45) } }
+@keyframes gacha-rainbow { to { filter: hue-rotate(360deg) } }
+.gacha-pop { animation: gacha-pop .45s ease-out both }
+.gacha-spark { animation: gacha-spark 1.6s ease-in-out infinite }
+.gacha-glow { animation: gacha-glow 1.6s ease-in-out infinite }
+.gacha-rainbow { animation: gacha-glow 1.6s ease-in-out infinite, gacha-rainbow 6s linear infinite }
+@media (prefers-reduced-motion: reduce) { .gacha-pop, .gacha-spark, .gacha-glow, .gacha-rainbow { animation: none } }

@@ -42,10 +42,20 @@ export const TABLES: TableDef[] = [
   { name: "points_ticket_requests", modes: BOTH },
   { name: "points_notices", modes: BOTH },
   { name: "points_ledger", modes: BOTH },
+  { name: "gacha_wallets", modes: BOTH },
+  { name: "gacha_ledger", modes: BOTH },
+  { name: "gacha_themes", modes: BOTH },
+  { name: "gacha_parts", modes: BOTH },
+  { name: "gacha_rates", modes: BOTH },
+  { name: "gacha_settings", modes: BOTH },
+  { name: "gacha_draw_history", modes: BOTH },
+  { name: "gacha_items", modes: BOTH },
+  { name: "gacha_login", modes: BOTH },
+  { name: "gacha_quest_claims", modes: BOTH },
 ];
 
 // 一時的な情報なので、どのバックアップにも入れない（ログイン状態・試行回数・二重送信防止の記録）
-export const EXCLUDED_TABLES = ["sessions", "login_attempts", "idempotency_keys", "push_config", "push_subscriptions"];
+export const EXCLUDED_TABLES = ["sessions", "login_attempts", "idempotency_keys", "gacha_draw_requests", "push_config", "push_subscriptions"];
 
 // アプリ内の書き出しでは、パスワードのハッシュも入れない。戻したあとは、PCのスクリプトで新しいパスワードを決める
 export const LOCKED_PASSWORD_HASH = "$argon2id$locked-until-password-is-reset";
@@ -145,6 +155,10 @@ export async function restoreData(q: Q, data: BackupData): Promise<Record<string
     if (t.name === "points_ledger" && list.length > 0) {
       // 並び順の番号が、戻したデータの続きから振られるようにする
       await q(`select setval(pg_get_serial_sequence('public.points_ledger', 'seq'), (select max(seq) from public.points_ledger))`);
+    }
+    const serial = ({ gacha_ledger: "seq", gacha_draw_history: "id" } as Record<string, string>)[t.name];
+    if (serial && list.length > 0) {
+      await q(`select setval(pg_get_serial_sequence('public.${t.name}', '${serial}'), (select max(${serial}) from public.${t.name}))`);
     }
     const n = Number((await q(`select count(*)::int as n from public.${t.name}`))[0].n);
     if (n !== list.length) throw new BackupError(`「${t.name}」の件数が一致しませんでした。復元を取り消します`);

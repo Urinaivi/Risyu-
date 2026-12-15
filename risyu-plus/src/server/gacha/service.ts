@@ -1,0 +1,316 @@
+import { addDays, jstToday } from "../../lib/date";
+import {
+  DEFAULT_RATES, DUPLICATE_TICKETS, PITY_LIMIT, PRICE_SINGLE, PRICE_TEN, RARITIES, drawMany, ratesValid, secureRng,
+  type Category, type Item, type Rarity, type Rates, type Rng,
+} from "../../lib/gacha/engine";
+import { query, withTx, type Tx } from "../db";
+import { ApiError } from "../errors";
+import { LAYER_ORDER, SEED_PART_TEMPLATE, SEED_THEMES } from "./seed";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const HISTORY_LIMIT = 100;
+
+// ---------- 設定（ログインボーナス・クエスト） ----------
+export type Settings = {
+  loginBase: number; loginStep: number; loginStepMax: number; milestones: Record<string, number>;
+  questReward: number; questAllBonus: number;
+};
+export const DEFAULT_SETTINGS: Settings = {
+  loginBase: 50, loginStep: 5, loginStepMax: 6,
+  milestones: { "3": 100, "7": 300, "14": 500, "30": 1000, "100": 3000, "365": 10000 },
+  questReward: 30, questAllBonus: 60,
+};
+type SettingsRow = { login_base: number; login_step: number; login_step_max: number; milestones: Record<string, number>; quest_reward: number; quest_all_bonus: number };
+const settingsOf = (r: SettingsRow): Settings => ({
+  loginBase: r.login_base, loginStep: r.login_step, loginStepMax: r.login_step_max, milestones: r.milestones,
+  questReward: r.quest_reward, questAllBonus: r.quest_all_bonus,
+});
+
+/** 最初に1回だけ、初期のテーマ・パーツ・確率・設定を入れる（あとで管理者が消しても入れ直さない） */
+export async function ensureSeed(): Promise<void> {
+  if ((await query(`select 1 from public.gacha_settings`)).length > 0) return;
+  await withTx(async (tx) => {
+    await tx.query(`select pg_advisory_xact_lock(hashtextextended('gacha:seed', 0))`);
+    if ((await tx.query(`select 1 from public.gacha_settings`)).length > 0) return;
+    for (const t of SEED_THEMES) {
+      await tx.query(
+        `insert into public.gacha_themes (id,name,description,kind,starts_at,ends_at,sort_order,published) values ($1,$2,$3,$4,$5,$6,$7,true) on conflict do nothing`,
+        [t.id, t.name, t.description, t.kind, t.starts, t.ends, t.sort],
+      );
+      let i = 0;
+      for (const p of SEED_PART_TEMPLATE) {
+        await tx.query(
+          `insert into public.gacha_parts (id,theme_id,name,category,rarity,image_path,layer_order,sort_order) values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict do nothing`,
+          [`${t.id}-${i}`, t.id, p.name, p.category, p.rarity, `/gacha/parts/${t.id}-${i}.png`, LAYER_ORDER[p.category], t.sort * 100 + i],
+        );
+        i++;
+      }
+    }
+    for (const slot of ["normal", "guaranteed"] as const)
+      for (const r of RARITIES)
+        await tx.query(`insert into public.gacha_rates (slot, rarity, percent) values ($1,$2,$3) on conflict do nothing`, [slot, r, DEFAULT_RATES[slot][r]]);
+    const s = DEFAULT_SETTINGS;
+    await tx.query(
+      `insert into public.gacha_settings (id, login_base, login_step, login_step_max, milestones, quest_reward, quest_all_bonus) values (true,$1,$2,$3,$4,$5,$6) on conflict do nothing`,
+      [s.loginBase, s.loginStep, s.loginStepMax, JSON.stringify(s.milestones), s.questReward, s.questAllBonus],
+    );
+  });
+}
+
+export async function getSettings(q: Pick<Tx, "query"> = { query }): Promise<Settings> {
+  await ensureSeed();
+  const r = await q.query<SettingsRow>(`select * from public.gacha_settings`);
+  return settingsOf(r[0]);
+}
+
+export async function putSettings(s: Settings): Promise<Settings> {
+  await ensureSeed();
+  for (const [k, v] of Object.entries(s.milestones)) {
+    if (!/^[1-9][0-9]{0,3}$/.test(k) || !Number.isInteger(v) || v < 1 || v > 1_000_000) throw new ApiError("bad_request", "マイルストーンの日数とチケット数を確かめてください");
+  }
+  const r = await query<SettingsRow>(
+    `update public.gacha_settings set login_base=$1, login_step=$2, login_step_max=$3, milestones=$4, quest_reward=$5, quest_all_bonus=$6 returning *`,
+    [s.loginBase, s.loginStep, s.loginStepMax, JSON.stringify(s.milestones), s.questReward, s.questAllBonus],
+  );
+  return settingsOf(r[0]);
+}
+
+export async function getRates(q: Pick<Tx, "query"> = { query }): Promise<Rates> {
+  const rows = await q.query<{ slot: "normal" | "guaranteed"; rarity: Rarity; percent: string }>(`select slot, rarity, percent from public.gacha_rates`);
+  const rates: Rates = JSON.parse(JSON.stringify(DEFAULT_RATES));
+  for (const r of rows) rates[r.slot][r.rarity] = Number(r.percent);
+  if (!ratesValid(rates.normal) || !ratesValid(rates.guaranteed)) return DEFAULT_RATES;
+  return rates;
+}
+
+// ---------- 財布（チケット・天井） ----------
+async function lockWallet(tx: Tx, userId: string): Promise<{ tickets: number; pity: number }> {
+  await tx.query(`insert into public.gacha_wallets (user_id) values ($1) on conflict do nothing`, [userId]);
+  const r = await tx.query<{ tickets: number; pity: number }>(`select tickets, pity from public.gacha_wallets where user_id = $1 for update`, [userId]);
+  return r[0];
+}
+
+/** チケットを増やす。ref が同じ付与は1回しか入らない（入ったら true） */
+async function grant(tx: Tx, userId: string, wallet: { tickets: number }, delta: number, reason: string, ref: string | null): Promise<boolean> {
+  if (delta <= 0) return false;
+  const bal = wallet.tickets + delta;
+  const ins = await tx.query(
+    `insert into public.gacha_ledger (user_id, delta, balance_after, reason, ref) values ($1,$2,$3,$4,$5) on conflict do nothing returning id`,
+    [userId, delta, bal, reason, ref],
+  );
+  if (ins.length === 0) return false;
+  wallet.tickets = bal;
+  await tx.query(`update public.gacha_wallets set tickets = $2, updated_at = now() where user_id = $1`, [userId, bal]);
+  return true;
+}
+
+// ---------- ログインボーナス ----------
+export type LoginResult = { granted: boolean; streak: number; best: number; tickets: number; bonus: number; milestone: number; balance: number };
+
+export async function claimLogin(userId: string, now = new Date()): Promise<LoginResult> {
+  const st = await getSettings();
+  const today = jstToday(now);
+  return withTx(async (tx) => {
+    const w = await lockWallet(tx, userId);
+    const cur = (await tx.query<{ streak: number; best: number; last_date: string }>(
+      `select streak, best, to_char(last_date,'YYYY-MM-DD') as last_date from public.gacha_login where user_id = $1`, [userId]))[0];
+    if (cur && cur.last_date >= today) return { granted: false, streak: cur.streak, best: cur.best, tickets: 0, bonus: 0, milestone: 0, balance: w.tickets };
+    const streak = cur && cur.last_date === addDays(today, -1) ? cur.streak + 1 : 1;   // 1日でも空くと1日目に戻る
+    const best = Math.max(cur?.best ?? 0, streak);
+    await tx.query(
+      `insert into public.gacha_login (user_id, streak, best, last_date) values ($1,$2,$3,$4)
+       on conflict (user_id) do update set streak = excluded.streak, best = excluded.best, last_date = excluded.last_date`,
+      [userId, streak, best, today],
+    );
+    const base = st.loginBase + st.loginStep * Math.min(streak - 1, st.loginStepMax);
+    const ms = st.milestones[String(streak)] ?? 0;
+    await grant(tx, userId, w, base, "login", `login:${today}`);
+    await grant(tx, userId, w, ms, "login_milestone", `login-ms:${today}`);
+    return { granted: true, streak, best, tickets: base, bonus: ms, milestone: ms > 0 ? streak : 0, balance: w.tickets };
+  });
+}
+
+// ---------- デイリークエスト ----------
+export type QuestId = "points" | "draw" | "write";
+export const QUESTS: { id: QuestId; label: string }[] = [
+  { id: "points", label: "今日のポイカツをクリアする" },
+  { id: "draw", label: "ガチャを1回以上引く" },
+  { id: "write", label: "お手紙かメモを1件書く" },
+];
+const DAY_JST = (col: string) => `(${col} at time zone 'Asia/Tokyo')::date`;
+
+async function questDone(q: Pick<Tx, "query">, userId: string, quest: QuestId, today: string): Promise<boolean> {
+  if (quest === "points")
+    return (await q.query(`select 1 from public.points_daily_clears where user_id=$1 and day=$2 and cleared`, [userId, today])).length > 0;
+  if (quest === "draw")
+    return (await q.query(`select 1 from public.gacha_draw_requests where user_id=$1 and ${DAY_JST("created_at")}=$2 limit 1`, [userId, today])).length > 0;
+  return (
+    (await q.query(`select 1 from public.letters where sender_id=$1 and ${DAY_JST("created_at")}=$2 limit 1`, [userId, today])).length > 0 ||
+    (await q.query(`select 1 from public.calendar_memos where created_by=$1 and ${DAY_JST("created_at")}=$2 limit 1`, [userId, today])).length > 0
+  );
+}
+
+export type QuestStatus = { id: QuestId; label: string; done: boolean; claimed: boolean };
+export async function questStatus(q: Pick<Tx, "query">, userId: string, today: string): Promise<{ quests: QuestStatus[]; allClaimed: boolean; allBonusGranted: boolean }> {
+  const claims = await q.query<{ quest: QuestId }>(`select quest from public.gacha_quest_claims where user_id=$1 and day=$2`, [userId, today]);
+  const claimed = new Set(claims.map((c) => c.quest));
+  const quests: QuestStatus[] = [];
+  for (const d of QUESTS) quests.push({ ...d, done: claimed.has(d.id) || (await questDone(q, userId, d.id, today)), claimed: claimed.has(d.id) });
+  const bonus = await q.query(`select 1 from public.gacha_ledger where user_id=$1 and ref=$2`, [userId, `quest-all:${today}`]);
+  return { quests, allClaimed: quests.every((x) => x.claimed), allBonusGranted: bonus.length > 0 };
+}
+
+export async function claimQuest(userId: string, quest: QuestId, now = new Date()): Promise<{ reward: number; allBonus: number; balance: number }> {
+  const st = await getSettings();
+  const today = jstToday(now);
+  return withTx(async (tx) => {
+    const w = await lockWallet(tx, userId);
+    if (!(await questDone(tx, userId, quest, today))) throw new ApiError("conflict", "まだクリアできていません");
+    const ins = await tx.query(`insert into public.gacha_quest_claims (user_id, day, quest) values ($1,$2,$3) on conflict do nothing returning quest`, [userId, today, quest]);
+    if (ins.length === 0) throw new ApiError("conflict", "今日はもう受け取っています");
+    await grant(tx, userId, w, st.questReward, "quest", `quest:${today}:${quest}`);
+    let allBonus = 0;
+    const n = (await tx.query<{ n: number }>(`select count(*)::int as n from public.gacha_quest_claims where user_id=$1 and day=$2`, [userId, today]))[0].n;
+    if (n >= QUESTS.length && (await grant(tx, userId, w, st.questAllBonus, "quest_all", `quest-all:${today}`))) allBonus = st.questAllBonus;
+    return { reward: st.questReward, allBonus, balance: w.tickets };
+  });
+}
+
+// ---------- テーマ一覧・ホーム ----------
+export type ThemeView = {
+  id: string; name: string; description: string | null; kind: "event" | "permanent"; imagePath: string | null;
+  startsAt: string; endsAt: string | null; open: boolean; ended: boolean; owned: number; total: number;
+};
+
+export async function listThemes(userId: string, now = new Date()): Promise<ThemeView[]> {
+  await ensureSeed();
+  const rows = await query<{ id: string; name: string; description: string | null; kind: "event" | "permanent"; image_path: string | null; starts_at: Date; ends_at: Date | null; owned: number; total: number }>(
+    `select t.id, t.name, t.description, t.kind, t.image_path, t.starts_at, t.ends_at,
+            (select count(*)::int from public.gacha_items i join public.gacha_parts p on p.id = i.part_id where i.user_id = $1 and p.theme_id = t.id and p.in_pool) as owned,
+            (select count(*)::int from public.gacha_parts p where p.theme_id = t.id and p.in_pool) as total
+       from public.gacha_themes t where t.published and t.starts_at <= $2 order by t.sort_order, t.id`,
+    [userId, now],
+  );
+  return rows.map((r) => {
+    const ended = r.ends_at !== null && r.ends_at <= now;
+    return {
+      id: r.id, name: r.name, description: r.description, kind: r.kind, imagePath: r.image_path,
+      startsAt: r.starts_at.toISOString(), endsAt: r.ends_at?.toISOString() ?? null, open: !ended, ended, owned: r.owned, total: r.total,
+    };
+  });
+}
+
+export async function getHome(userId: string, now = new Date()) {
+  await ensureSeed();
+  const today = jstToday(now);
+  const w = await withTx(async (tx) => lockWallet(tx, userId));
+  const login = (await query<{ streak: number; best: number; last_date: string }>(
+    `select streak, best, to_char(last_date,'YYYY-MM-DD') as last_date from public.gacha_login where user_id=$1`, [userId]))[0];
+  // 昨日までで途切れていたら、表示上の連続日数は0（今日の受け取りで1日目から）
+  const streak = login && login.last_date >= addDays(today, -1) ? login.streak : 0;
+  return {
+    tickets: w.tickets,
+    pity: w.pity,
+    pityLimit: PITY_LIMIT,
+    prices: { single: PRICE_SINGLE, ten: PRICE_TEN },
+    streak,
+    loggedInToday: login?.last_date === today,
+    themes: await listThemes(userId, now),
+    ...(await questStatus({ query }, userId, today)),
+  };
+}
+
+// ---------- 抽選 ----------
+export type PullView = {
+  partId: string; name: string; category: Category; rarity: Rarity; imagePath: string | null; themeId: string;
+  isNew: boolean; guarantee: "none" | "rplus" | "pity"; refund: number;
+};
+export type DrawResult = { requestId: string; themeId: string; count: 1 | 10; cost: number; refund: number; at: string; pulls: PullView[]; balance: number; pity: number };
+
+type PartRow = { id: string; theme_id: string; name: string; category: Category; rarity: Rarity; image_path: string | null };
+
+export async function draw(userId: string, themeId: string, count: number, requestId: string, opts: { now?: Date; rng?: Rng } = {}): Promise<DrawResult> {
+  if (!UUID.test(requestId)) throw new ApiError("bad_request", "リクエストの形式が正しくありません");
+  if (count !== 1 && count !== 10) throw new ApiError("bad_request", "1回か10回を選んでください");
+  await ensureSeed();
+  const now = opts.now ?? new Date();
+  const rng = opts.rng ?? secureRng;
+  return withTx(async (tx) => {
+    const w = await lockWallet(tx, userId);   // ここで同じ人の同時操作が順番待ちになる
+    const prev = await tx.query<{ result: DrawResult }>(`select result from public.gacha_draw_requests where user_id=$1 and request_id=$2`, [userId, requestId]);
+    if (prev.length > 0) return prev[0].result;   // 再送：保存済みの結果を返す（二重消費・二重付与なし）
+    const th = await tx.query(
+      `select 1 from public.gacha_themes where id=$1 and published and starts_at <= $2 and (ends_at is null or ends_at > $2)`, [themeId, now]);
+    if (th.length === 0) throw new ApiError("conflict", "このガチャは今は引けません");
+    const cost = count === 10 ? PRICE_TEN : PRICE_SINGLE;
+    if (w.tickets < cost) throw new ApiError("conflict", "チケットが足りません");
+    const parts = await tx.query<PartRow>(`select id, theme_id, name, category, rarity, image_path from public.gacha_parts where theme_id=$1 and in_pool order by sort_order, id`, [themeId]);
+    if (parts.length === 0) throw new ApiError("conflict", "このガチャには、まだ景品がありません");
+    const byId = new Map(parts.map((p) => [p.id, p]));
+    const items: Item[] = parts.map((p) => ({ id: p.id, themeId: p.theme_id, name: p.name, category: p.category, rarity: p.rarity }));
+    const rates = await getRates(tx);
+    const out = drawMany(items, rates, rng, count, w.pity);
+
+    const owned = new Set((await tx.query<{ part_id: string }>(`select part_id from public.gacha_items where user_id=$1 and part_id = any($2)`, [userId, parts.map((p) => p.id)])).map((r) => r.part_id));
+    const pulls: PullView[] = [];
+    let refund = 0;
+    for (const p of out.pulls) {
+      const part = byId.get(p.item.id)!;
+      const isNew = !owned.has(part.id);
+      const r = isNew ? 0 : DUPLICATE_TICKETS[part.rarity];
+      owned.add(part.id);
+      refund += r;
+      await tx.query(
+        `insert into public.gacha_items (user_id, part_id, count) values ($1,$2,1) on conflict (user_id, part_id) do update set count = public.gacha_items.count + 1`, [userId, part.id]);
+      await tx.query(
+        `insert into public.gacha_draw_history (user_id, theme_id, part_id, rarity, guarantee, ssr_kind) values ($1,$2,$3,$4,$5,$6)`,
+        [userId, themeId, part.id, part.rarity, p.guarantee, p.ssrKind]);
+      pulls.push({ partId: part.id, name: part.name, category: part.category, rarity: part.rarity, imagePath: part.image_path, themeId, isNew, guarantee: p.guarantee, refund: r });
+    }
+    // 消費 → ダブり返還 の順に履歴へ（残高は1行ごとに確定）
+    const afterSpend = w.tickets - cost;
+    await tx.query(`insert into public.gacha_ledger (user_id, delta, balance_after, reason, ref) values ($1,$2,$3,$4,$5)`,
+      [userId, -cost, afterSpend, count === 10 ? "draw_ten" : "draw_single", `draw:${requestId}`]);
+    let balance = afterSpend;
+    if (refund > 0) {
+      balance += refund;
+      await tx.query(`insert into public.gacha_ledger (user_id, delta, balance_after, reason, ref) values ($1,$2,$3,'duplicate',$4)`, [userId, refund, balance, `dup:${requestId}`]);
+    }
+    await tx.query(`update public.gacha_wallets set tickets=$2, pity=$3, updated_at=now() where user_id=$1`, [userId, balance, out.pityCount]);
+    const result: DrawResult = { requestId, themeId, count, cost, refund, at: now.toISOString(), pulls, balance, pity: out.pityCount };
+    await tx.query(`insert into public.gacha_draw_requests (user_id, request_id, result, created_at) values ($1,$2,$3,$4)`, [userId, requestId, JSON.stringify(result), now]);
+    await tx.query(`delete from public.gacha_draw_history where user_id=$1 and id not in (select id from public.gacha_draw_history where user_id=$1 order by id desc limit ${HISTORY_LIMIT})`, [userId]);
+    return result;
+  });
+}
+
+// ---------- 履歴・チケットの出入り ----------
+export async function history(userId: string) {
+  const rows = await query<{ at: Date; theme_id: string; theme_name: string; part_id: string; part_name: string; rarity: Rarity; guarantee: string; image_path: string | null }>(
+    `select h.created_at as at, h.theme_id, t.name as theme_name, h.part_id, p.name as part_name, h.rarity, h.guarantee, p.image_path
+       from public.gacha_draw_history h join public.gacha_themes t on t.id = h.theme_id join public.gacha_parts p on p.id = h.part_id
+      where h.user_id = $1 order by h.id desc limit ${HISTORY_LIMIT}`, [userId]);
+  return rows.map((r) => ({ at: r.at.toISOString(), themeId: r.theme_id, themeName: r.theme_name, partId: r.part_id, partName: r.part_name, rarity: r.rarity, guarantee: r.guarantee, imagePath: r.image_path }));
+}
+
+export async function ledger(userId: string, limit = 50) {
+  const rows = await query<{ at: Date; delta: number; balance_after: number; reason: string }>(
+    `select created_at as at, delta, balance_after, reason from public.gacha_ledger where user_id=$1 order by seq desc limit $2`, [userId, Math.min(Math.max(limit, 1), 200)]);
+  return rows.map((r) => ({ at: r.at.toISOString(), delta: r.delta, balanceAfter: r.balance_after, reason: r.reason }));
+}
+
+/** 管理者による調整（りな）。理由は残らないので reason は 'admin' 固定、増減は履歴に入る */
+export async function adminGrant(userId: string, delta: number): Promise<number> {
+  if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 1_000_000) throw new ApiError("bad_request", "チケット数を確かめてください");
+  await ensureSeed();
+  return withTx(async (tx) => {
+    const w = await lockWallet(tx, userId);
+    const bal = w.tickets + delta;
+    if (bal < 0) throw new ApiError("conflict", "残高がマイナスになってしまいます");
+    await tx.query(`insert into public.gacha_ledger (user_id, delta, balance_after, reason) values ($1,$2,$3,'admin')`, [userId, delta, bal]);
+    await tx.query(`update public.gacha_wallets set tickets=$2, updated_at=now() where user_id=$1`, [userId, bal]);
+    return bal;
+  });
+}
+
+

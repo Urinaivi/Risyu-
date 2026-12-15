@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { GachaHomeCard } from "@/components/gacha/login-bonus";
 import { Avatar, Who, usePeople } from "@/components/people";
 import { Card, ErrorText } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
@@ -121,6 +122,8 @@ export function HomeView() {
         )}
         <Link href="/points" className="text-sm text-accent-strong underline">ポイカツへ</Link>
       </Card>
+
+      <GachaHomeCard />
 
       <Card title="生理の予定">
         {c.inProgressSince && <p className="mb-2 text-sm font-medium">{md(c.inProgressSince)}から生理の記録が続いています。</p>}
