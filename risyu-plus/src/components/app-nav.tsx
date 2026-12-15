@@ -34,7 +34,10 @@ export function TopBar() {
   return (
     <header className="sticky top-0 z-10 border-b border-border/70 bg-surface/95 backdrop-blur">
       <nav aria-label="メイン" className="mx-auto flex max-w-2xl items-center justify-between gap-3 px-4 py-2.5">
-        <Link href="/home" className="shrink-0 text-lg font-bold text-primary">Risyu<span className="text-accent">+</span></Link>
+        <Link href="/home" aria-label="Risyu+ ホーム" className="shrink-0">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo.png" alt="Risyu+" width={118} height={40} className="h-10 w-auto" />
+        </Link>
         <div className="hidden items-center gap-4 text-sm sm:flex">
           {ITEMS.map((i) => (
             <Link key={i.href} href={i.href} aria-current={isActive(path, i.href) ? "page" : undefined}
