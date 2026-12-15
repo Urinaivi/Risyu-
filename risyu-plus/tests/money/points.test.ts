@@ -9,11 +9,10 @@ import { addLedger, adminSetClear, lockUser, setGoal } from "@/server/points/ser
 import { bootstrap, type Harness } from "./harness";
 
 let h: Harness;
-let ME: any; let BF: any;
+let ME: any;
 beforeAll(async () => {
   h = await bootstrap();
-  ME = { id: h.me.id, nickname: "りな", role: "admin" };
-  BF = { id: h.partner.id, nickname: "かれ", role: "member" };
+  ME = { id: h.partner.id, nickname: "かれ", role: "member" }; // ポイカツの管理者
 });
 afterAll(async () => { await h.close(); });
 
@@ -28,11 +27,11 @@ describe("週間目標", () => {
     expect((await h.call(h.me, "GET", "/api/points/home", undefined, { noCookie: true })).status).toBe(401);
     const r = await home("me");
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ today, weekStart: weekStartOf(today), goal: null, todayCleared: false, streak: 0, points: 0, nextAward: 100, isAdmin: true });
+    expect(r.body).toMatchObject({ today, weekStart: weekStartOf(today), goal: null, todayCleared: false, streak: 0, points: 0, nextAward: 100, isAdmin: false });
     expect(r.body.week).toHaveLength(7);
     expect(r.body.week.filter((d: any) => d.state === "today")).toHaveLength(1);
     expect(r.body.partner).toMatchObject({ nickname: "かれ", hasGoal: false, points: 0 });
-    expect((await home("partner")).body.isAdmin).toBe(false);
+    expect((await home("partner")).body.isAdmin).toBe(true); // ポイカツの管理者は しゅと（メンバー側）
   });
   it("目標がないとクリアできない", async () => {
     const r = await clear("me");
@@ -142,7 +141,7 @@ describe("管理者によるクリア判定の修正と、連続日数の再計�
     expect(Number(last.balance_after)).toBe(await total(h.partner.id));
   });
   it("管理者以外は修正できない。未来・不正な日付・存在しないユーザーは拒否", async () => {
-    await expect(adminSetClear(BF, h.me.id, addDays(today, -1), true)).rejects.toMatchObject({ status: 403 });
+    await expect(adminSetClear({ id: h.me.id, nickname: "りな", role: "admin" }, h.me.id, addDays(today, -1), true)).rejects.toMatchObject({ status: 403 });
     await expect(adminSetClear(ME, h.me.id, addDays(today, 1), true)).rejects.toMatchObject({ status: 400 });
     await expect(adminSetClear(ME, h.me.id, "2026-02-30", true)).rejects.toMatchObject({ status: 400 });
     await expect(adminSetClear(ME, "00000000-0000-4000-8000-000000000000", today, true)).rejects.toMatchObject({ status: 404 });

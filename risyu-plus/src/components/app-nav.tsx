@@ -10,7 +10,7 @@ const ICONS = {
   money: <><circle {...P} cx="12" cy="12" r="8.5" /><path {...P} d="m9 8.5 3 4 3-4M12 12.5v4.5M9.5 13.6h5M9.5 15.8h5" /></>,
   heart: <path {...P} d="M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.4a4.2 4.2 0 0 1 7.5 2.4C19.5 15.4 12 20 12 20z" />,
   star: <path {...P} d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.7L12 16.9 6.9 19.5l1-5.7-4.1-4 5.7-.8z" />,
-  user: <><circle {...P} cx="12" cy="8.2" r="3.7" /><path {...P} d="M4.8 20.2a7.2 7.2 0 0 1 14.4 0" /></>,
+  gacha: <><circle {...P} cx="12" cy="10" r="6.5" /><path {...P} d="M5.5 10h13" /><rect {...P} x="8" y="16.5" width="8" height="4" rx="1.5" /><circle {...P} cx="12" cy="7" r="1" /></>,
 };
 
 const ITEMS = [
@@ -19,12 +19,11 @@ const ITEMS = [
   { href: "/money", label: "お金", icon: "money" },
   { href: "/wishes", label: "ほしい", icon: "heart" },
   { href: "/points", label: "ポイカツ", icon: "star" },
-  { href: "/mypage", label: "マイページ", icon: "user" },
+  { href: "/gacha", label: "ガチャ", icon: "gacha" },
 ] as const;
 
 function isActive(path: string, href: string): boolean {
   if (href === "/calendar") return path.startsWith("/calendar") || path.startsWith("/cycle");
-  if (href === "/mypage") return path.startsWith("/mypage") || path.startsWith("/letters");
   return path === href || path.startsWith(href + "/");
 }
 

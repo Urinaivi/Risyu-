@@ -5,7 +5,7 @@ import { Who } from "@/components/people";
 import { Card } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
 import { formatYen } from "@/lib/money-calc";
-import { formatDate, SOURCE_LABEL, StatusChip, type DebtItem } from "./debt-views";
+import { formatDateTime, SOURCE_LABEL, StatusChip, type DebtItem } from "./debt-views";
 
 type Summary = { owedToMe: number; iOwe: number; net: number; partnerExists: boolean; partnerName: string | null };
 type ListResponse = { debts: DebtItem[]; truncated: boolean; summary: Summary; me: { id: string; nickname: string } };
@@ -45,10 +45,9 @@ export function MoneyList() {
       </Card>
 
       {s?.partnerExists !== false && (
-        <div className="grid grid-cols-3 gap-2 text-center text-sm">
+        <div className="grid grid-cols-2 gap-2 text-center text-sm">
           <Link href="/money/new" className="flex min-h-12 items-center justify-center rounded-xl bg-primary px-2 py-3 font-semibold text-primary-text">手入力</Link>
           <Link href="/money/gas" className="flex min-h-12 items-center justify-center rounded-xl bg-primary px-2 py-3 font-semibold text-primary-text">ガソリン代</Link>
-          <Link href="/money/split" className="flex min-h-12 items-center justify-center rounded-xl bg-primary px-2 py-3 font-semibold text-primary-text">割り勘</Link>
         </div>
       )}
       {s && s.owedToMe > 0 && s.iOwe > 0 && (
@@ -77,7 +76,7 @@ export function MoneyList() {
                   <span className="font-semibold">{d.title}</span>
                   {d.deletedAt ? <span className="rounded-full bg-border px-2 py-0.5 text-xs">削除済み</span> : <StatusChip status={d.status} />}
                 </div>
-                <p className="text-sm text-muted">{formatDate(d.occurredOn)} ・ {SOURCE_LABEL[d.source]} ・ 会計者 <Who name={d.paidByName} size="xs" /></p>
+                <p className="text-sm text-muted">{formatDateTime(d.occurredOn, d.occurredTime)} ・ {SOURCE_LABEL[d.source]} ・ 会計者 <Who name={d.paidByName} size="xs" /></p>
                 <p className="mt-1 text-sm">
                   {d.debtorName} が返す：<strong>{formatYen(d.remaining)}</strong>
                   {d.remaining !== d.amount && <span className="text-muted">（元 {formatYen(d.amount)}）</span>}

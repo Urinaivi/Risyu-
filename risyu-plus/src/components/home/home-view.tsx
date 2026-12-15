@@ -8,7 +8,6 @@ import { DISCLAIMER } from "@/lib/cycle-calc";
 import { weekday } from "@/lib/date";
 import { formatYen } from "@/lib/money-calc";
 
-type Memo = { id: string; date: string; body: string; createdByName: string };
 type Wish = { id: string; name: string; rating: number; category: string | null };
 type Home = {
   today: string;
@@ -17,7 +16,6 @@ type Home = {
     owedToMe: number; iOwe: number; net: number; partnerExists: boolean; partnerName: string | null; openCount: number;
     items: { id: string; title: string; remaining: number; debtorName: string; paidByName: string; occurredOn: string }[];
   };
-  recentMemos: Memo[];
   cycle: {
     status: "none" | "reference" | "normal"; nextStart: string | null; nextRange: { from: string; to: string } | null;
     overdueDays: number; ovulation: string | null; fertile: { from: string; to: string } | null;
@@ -26,27 +24,16 @@ type Home = {
   canEditCycle: boolean;
   wishes: { mine: { openCount: number; top: Wish[] }; partner: { openCount: number; top: Wish[] } };
   letters: { role: "admin" | "member"; unread: number; unseenResolutions: number };
-  points: { requests: number; notices: number };
+  points: {
+    requests: number; notices: number; balance: number; streak: number; todayCleared: boolean; hasGoal: boolean;
+    partner: { nickname: string; streak: number; todayCleared: boolean } | null;
+  };
 };
 
 const WEEK = ["日", "月", "火", "水", "木", "金", "土"];
 const md = (s: string) => `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}`;
 const dayLabel = (s: string) => `${md(s)}（${WEEK[weekday(s)]}）`;
 const stars = (n: number) => "★".repeat(n) + "☆".repeat(5 - n);
-
-function MemoList({ memos, empty }: { memos: Memo[]; empty: string }) {
-  if (memos.length === 0) return <p className="text-sm text-muted">{empty}</p>;
-  return (
-    <ul className="flex flex-col gap-2">
-      {memos.map((m) => (
-        <li key={m.id} className="rounded-xl border border-border bg-field p-3 text-sm">
-          <p className="text-xs text-muted">♥ {dayLabel(m.date)}・<Who name={m.createdByName} size="xs" /></p>
-          <p className="whitespace-pre-wrap break-words">{m.body}</p>
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 export function HomeView() {
   const { me } = usePeople();
@@ -121,8 +108,18 @@ export function HomeView() {
         <Link href="/money" className="text-sm text-accent-strong underline">お金の一覧へ{m.openCount > 3 ? `（未精算 ${m.openCount}件）` : ""}</Link>
       </Card>
 
-      <Card title="最近の記録">
-        <MemoList memos={data.recentMemos} empty="過去のメモはありません。" />
+      <Card title="ポイカツ">
+        <p className="mb-1 text-lg font-semibold">⭐ {data.points.balance.toLocaleString("ja-JP")}ポイント</p>
+        <p className="mb-1 text-sm">
+          {!data.points.hasGoal ? "今週の目標は、まだ決まっていません。" : data.points.todayCleared ? "今日はクリア済み ✓" : "今日はこれからクリア！"}
+          <span className="text-muted">　連続 {data.points.streak} 日</span>
+        </p>
+        {data.points.partner && (
+          <p className="mb-2 text-xs text-muted">
+            <Who name={data.points.partner.nickname} size="xs" />：{data.points.partner.todayCleared ? "今日はクリア済み" : "今日はこれから"}・連続 {data.points.partner.streak} 日
+          </p>
+        )}
+        <Link href="/points" className="text-sm text-accent-strong underline">ポイカツへ</Link>
       </Card>
 
       <Card title="生理の予定">

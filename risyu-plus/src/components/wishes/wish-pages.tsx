@@ -28,6 +28,79 @@ function Thumb({ url, size = 64 }: { url: string | null; size?: number }) {
     style={{ width: size, height: size }} className="shrink-0 rounded-lg object-cover" />;
 }
 
+
+// ---------- カテゴリ入力（入力中に、候補を入力欄のすぐ下に出す） ----------
+function CategoryInput({ value, categories, onChange }: { value: string; categories: string[]; onChange: (v: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const typed = value.trim().toLowerCase();
+  const list = categories.filter((c) => c !== value && (typed === "" || c.toLowerCase().includes(typed))).slice(0, 8);
+  return (
+    <div className="relative">
+      <input name="category" className={inputClass} value={value} maxLength={20} autoComplete="off" role="combobox" aria-expanded={open && list.length > 0} aria-controls="wish-category-list" aria-autocomplete="list"
+        onChange={(e) => { onChange(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} />
+      {open && list.length > 0 && (
+        <ul id="wish-category-list" role="listbox" aria-label="登録済みのカテゴリ" className="absolute left-0 right-0 top-full z-20 mt-1 max-h-52 overflow-auto rounded-xl border border-border bg-surface shadow-lg">
+          {list.map((c) => (
+            <li key={c} role="option" aria-selected={false}
+              onPointerDown={(e) => { e.preventDefault(); onChange(c); setOpen(false); }}
+              className="flex min-h-11 cursor-pointer items-center px-4 text-sm font-semibold active:bg-accent-soft">{c}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// ---------- 画像：端末で小さくしてから保存する ----------
+async function shrink(file: File): Promise<string> {
+  const bmp = await createImageBitmap(file);
+  const MAX = 720;
+  const k = Math.min(1, MAX / Math.max(bmp.width, bmp.height));
+  const w = Math.max(1, Math.round(bmp.width * k)); const h = Math.max(1, Math.round(bmp.height * k));
+  const canvas = document.createElement("canvas");
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("画像を処理できませんでした");
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(bmp, 0, 0, w, h);
+  bmp.close();
+  for (const q of [0.8, 0.65, 0.5, 0.35]) {
+    const url = canvas.toDataURL("image/jpeg", q);
+    if (url.length < 250_000) return url;
+  }
+  throw new Error("画像が大きすぎます。別の画像を選んでください");
+}
+
+function ImagePicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function pick(file: File | undefined) {
+    if (!file) return;
+    setBusy(true); setError(null);
+    try {
+      const data = await shrink(file);
+      const r = await callApi<{ url: string }>("POST", "/api/wish-images", { data });
+      if (r.ok) onChange(r.data.url); else setError(r.message);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "この画像は使えませんでした。別の画像を選んでください");
+    } finally { setBusy(false); }
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      {value && <Thumb url={value} size={120} />}
+      <div className="flex flex-wrap items-center gap-2">
+        <label className={`flex min-h-11 cursor-pointer items-center rounded-full border border-border bg-field px-4 text-sm font-semibold ${busy ? "opacity-60" : ""}`}>
+          {busy ? "保存中…" : value ? "画像を変える" : "画像を選ぶ"}
+          <input type="file" name="imageFile" accept="image/*" className="sr-only" disabled={busy}
+            onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} />
+        </label>
+        {value && <button type="button" onClick={() => onChange("")} className="min-h-11 rounded-full border border-border bg-field px-4 text-sm font-semibold">画像を消す</button>}
+      </div>
+      <ErrorText message={error} />
+    </div>
+  );
+}
+
 // ---------- 一覧 ----------
 export function WishList() {
   const people = usePeople();
@@ -185,25 +258,12 @@ function WishForm({ initial, categories, submitLabel, busy, error, onSubmit }: {
         </div>
       </Field>
       <Field label="価格（円・任意）"><input name="price" className={inputClass} inputMode="numeric" value={f.price} onChange={(e) => set("price", e.target.value)} /></Field>
-      <Field label="カテゴリ（任意・自由入力）" hint="登録済みのカテゴリが候補に出ます">
-        <input name="category" className={inputClass} value={f.category} maxLength={20} onChange={(e) => set("category", e.target.value)} autoComplete="off" />
-        {(() => {
-          // iPhoneの標準の候補表示は使いにくいので、登録済みのカテゴリを押せる一覧で出す（入力した文字で絞り込み）
-          const typed = f.category.trim().toLowerCase();
-          const list = categories.filter((c) => c !== f.category && (typed === "" || c.toLowerCase().includes(typed)));
-          return list.length > 0 ? (
-            <div className="mt-2 flex flex-wrap gap-2" aria-label="登録済みのカテゴリ">
-              {list.map((c) => (
-                <button key={c} type="button" onClick={() => set("category", c)}
-                  className="min-h-9 rounded-full border border-border bg-accent-soft px-3 text-sm font-semibold">{c}</button>
-              ))}
-            </div>
-          ) : null;
-        })()}
+      <Field label="カテゴリ（任意・自由入力）" hint="入力すると、登録済みのカテゴリが候補に出ます">
+        <CategoryInput value={f.category} categories={categories} onChange={(v) => set("category", v)} />
       </Field>
       <Field label="商品ページのURL（任意）"><input name="productUrl" className={inputClass} type="url" inputMode="url" value={f.productUrl} onChange={(e) => set("productUrl", e.target.value)} /></Field>
-      <Field label="画像のURL（任意・https のみ）" hint="画像そのもののアップロードはできません。ネット上の画像のURLを入れると表示されます">
-        <input name="imageUrl" className={inputClass} type="url" inputMode="url" value={f.imageUrl} onChange={(e) => set("imageUrl", e.target.value)} />
+      <Field label="画像（任意）" hint="写真を選ぶと、自動で小さくして保存します">
+        <ImagePicker value={f.imageUrl} onChange={(v) => set("imageUrl", v)} />
       </Field>
       <Field label="購入予定日（任意）">
         <div className="flex items-center gap-2">

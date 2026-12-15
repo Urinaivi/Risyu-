@@ -18,6 +18,8 @@ const date = z
     return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s && s >= "2000-01-01" && s <= "2100-12-31";
   }, "日付が正しくありません");
 
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "時刻の形式が正しくありません").nullable().default(null);
+
 const yen = (label: string, min = 1) =>
   z.number({ error: `${label}を整数で入力してください` })
     .int(`${label}は整数で入力してください`)
@@ -38,18 +40,18 @@ const tenths = (label: string, max: number) =>
 
 const entry = z.discriminatedUnion("kind", [
   z.object({
-    kind: z.literal("manual"), occurredOn: date, debtorSide: side,
+    kind: z.literal("manual"), occurredOn: date, occurredTime: time, debtorSide: side,
     totalPaid: yen("支払総額"), amount: yen("支払う額"),
   }),
   z.object({
-    kind: z.literal("gas"), occurredOn: date, accountantSide: side,
+    kind: z.literal("gas"), occurredOn: date, occurredTime: time, accountantSide: side,
     bearer: z.enum(["accountant", "other"], { error: "端数の負担者を選んでください" }),
     distance: tenths("距離", GAS_LIMITS.distanceKm),
     efficiency: tenths("燃費", GAS_LIMITS.kmPerLiter),
     price: tenths("単価", GAS_LIMITS.yenPerLiter),
   }),
   z.object({
-    kind: z.literal("split"), occurredOn: date,
+    kind: z.literal("split"), occurredOn: date, occurredTime: time,
     myAmount: yen("あなたの会計額", 0), partnerAmount: yen("相手の会計額", 0), bearerSide: side,
   }),
 ]);
@@ -57,7 +59,7 @@ const entry = z.discriminatedUnion("kind", [
 function toEntryInput(e: z.infer<typeof entry>): EntryInput {
   if (e.kind === "gas") {
     return {
-      kind: "gas", occurredOn: e.occurredOn, accountantSide: e.accountantSide, bearer: e.bearer,
+      kind: "gas", occurredOn: e.occurredOn, occurredTime: e.occurredTime, accountantSide: e.accountantSide, bearer: e.bearer,
       distanceTenths: e.distance, efficiencyTenths: e.efficiency, priceTenths: e.price,
     };
   }

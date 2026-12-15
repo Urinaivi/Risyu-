@@ -36,7 +36,6 @@ export function MyPageClient({ nickname, role }: { nickname: string; role: "admi
       </section>
 
       <MenuItem title="プロフィール" description="アイコンとニックネーム" icon="🧸"><ProfileForm role={role} fallbackNickname={nickname} /></MenuItem>
-      <MenuLink href="/cycle" title="生理の記録と予測" description={role === "admin" ? "記録の入力と、予測の確認" : "予測と記録を見る（閲覧のみ）"} icon="🌙" />
       <MenuLink href="/letters" title="お便り" description="エラーの報告や、ほしい機能を送る" icon="💌" badge={letterBadge} />
       <MenuItem title="表示設定" description="テーマカラーと、ダーク表示" icon="🎨"><SettingsForm /></MenuItem>
       <MenuItem title="通知" description="iPhoneへのお知らせ" icon="🔔"><NotifySettings /></MenuItem>

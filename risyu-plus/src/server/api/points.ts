@@ -112,35 +112,35 @@ const itemBody = z.object({
   released: z.boolean({ error: "公開するかどうかを指定してください" }),
 });
 export const pointsAdminHandler = api(async (req) => {
-  const s = await requireSession(req, { admin: true });
+  const s = await requireSession(req, { pointsAdmin: true });
   return json(await adminOverview(s.user));
 });
 export const pointsAdminCatalogCreateHandler = api(async (req) => {
-  const s = await requireSession(req, { write: true, admin: true });
+  const s = await requireSession(req, { write: true, pointsAdmin: true });
   return json({ item: await createCatalogItem(s.user, await readJson(req, itemBody)) }, 201);
 });
 export const pointsAdminCatalogItemHandler = api<Ctx>(async (req, ctx) => {
-  const s = await requireSession(req, { write: true, admin: true });
+  const s = await requireSession(req, { write: true, pointsAdmin: true });
   const id = (await ctx.params).id;
   if (req.method === "DELETE") { await deleteCatalogItem(s.user, id); return json({ ok: true }); }
   return json({ item: await updateCatalogItem(s.user, id, await readJson(req, itemBody)) });
 });
 export const pointsAdminApproveHandler = api<Ctx>(async (req, ctx) => {
-  const s = await requireSession(req, { write: true, admin: true });
+  const s = await requireSession(req, { write: true, pointsAdmin: true });
   const b = await readJson(req, z.object({ name: text("ご褒美券の名前", 30), description: text("ご褒美の内容", 300), cost: costField }));
   return json({ item: await approveProposal(s.user, (await ctx.params).id, b) });
 });
 export const pointsAdminRejectHandler = api<Ctx>(async (req, ctx) => {
-  const s = await requireSession(req, { write: true, admin: true });
+  const s = await requireSession(req, { write: true, pointsAdmin: true });
   await rejectProposal(s.user, (await ctx.params).id);
   return json({ ok: true });
 });
 export const pointsAdminClearsHandler = api(async (req) => {
-  const s = await requireSession(req, { admin: true });
+  const s = await requireSession(req, { pointsAdmin: true });
   return json(await adminClears(s.user));
 });
 export const pointsAdminClearSetHandler = api(async (req) => {
-  const s = await requireSession(req, { write: true, admin: true });
+  const s = await requireSession(req, { write: true, pointsAdmin: true });
   const b = await readJson(req, z.object({
     userId: z.string({ error: "対象の人を選んでください" }), day: z.string({ error: "日付を選んでください" }),
     cleared: z.boolean({ error: "クリアかどうかを指定してください" }),

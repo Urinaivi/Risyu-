@@ -1,10 +1,11 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, ErrorText, Field, inputClass } from "@/components/ui";
 import {
   GAS_LIMITS, calcGas, calcSplit, formatYen, parseTenths, tenthsToText,
 } from "@/lib/money-calc";
-import { todayJst, type Person } from "./use-money";
+import { callApi } from "@/lib/api-client";
+import { nowTimeJst, todayJst, type Person } from "./use-money";
 
 export type Side = "me" | "partner";
 export type EntryBody = Record<string, unknown>;
@@ -38,16 +39,20 @@ function SidePicker({ name, value, onChange, me, partner, labels }: {
   );
 }
 
-function CommonFields({ title, setTitle, memo, setMemo, date, setDate }: {
+function CommonFields({ title, setTitle, memo, setMemo, date, setDate, time, setTime }: {
   title: string; setTitle: (v: string) => void; memo: string; setMemo: (v: string) => void; date: string; setDate: (v: string) => void;
+  time: string; setTime: (v: string) => void;
 }) {
   return (
     <>
       <Field label="項目名" hint="50文字以内">
         <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={50} required className={inputClass} />
       </Field>
-      <Field label="日付">
-        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required min="2000-01-01" max="2100-12-31" className={inputClass} />
+      <Field group label="日付と時刻">
+        <div className="grid grid-cols-[3fr_2fr] gap-2">
+          <input type="date" aria-label="日付" value={date} onChange={(e) => setDate(e.target.value)} required min="2000-01-01" max="2100-12-31" className={inputClass} />
+          <input type="time" aria-label="時刻（時分）" value={time} onChange={(e) => setTime(e.target.value)} className={inputClass} />
+        </div>
       </Field>
       <Field label="メモ（任意）" hint="200文字以内">
         <textarea value={memo} onChange={(e) => setMemo(e.target.value)} maxLength={200} rows={2} className={inputClass} />
@@ -62,82 +67,161 @@ const toInt = (s: string): number | null => {
 };
 
 // ---------- 手入力 ----------
+const isHalf = (total: number, amount: number) => amount === Math.floor(total / 2) || amount === Math.ceil(total / 2);
+
 export function ManualForm({ me, partner, submitLabel, busy, error, onSubmit, initial }: Common) {
-  const e = initial?.entry as { debtorSide?: Side; totalPaid?: number; amount?: number; occurredOn?: string } | undefined;
+  const e = initial?.entry as { debtorSide?: Side; totalPaid?: number; amount?: number; occurredOn?: string; occurredTime?: string | null } | undefined;
+  const wasSplit = e?.totalPaid !== undefined && e.amount !== undefined && e.totalPaid !== e.amount && isHalf(e.totalPaid, e.amount);
   const [title, setTitle] = useState(initial?.title ?? "");
   const [memo, setMemo] = useState(initial?.memo ?? "");
   const [date, setDate] = useState(e?.occurredOn ?? todayJst());
+  const [time, setTime] = useState(initial ? (e?.occurredTime ?? "") : nowTimeJst());
   const [debtorSide, setDebtorSide] = useState<Side>(e?.debtorSide ?? "partner");
-  const [total, setTotal] = useState(e?.totalPaid !== undefined ? String(e.totalPaid) : "");
-  const [amount, setAmount] = useState(e?.amount !== undefined ? String(e.amount) : "");
-  const [halfBearer, setHalfBearer] = useState<"debtor" | "accountant">("accountant");
+  const [split, setSplit] = useState(wasSplit);
+  const [total, setTotal] = useState(wasSplit && e?.totalPaid !== undefined ? String(e.totalPaid) : "");
+  const [amount, setAmount] = useState(!wasSplit && e?.amount !== undefined ? String(e.amount) : "");
+  const [bearer, setBearer] = useState<"debtor" | "accountant">(wasSplit && e?.totalPaid !== undefined && e.totalPaid % 2 === 1 && e.amount === Math.ceil(e.totalPaid / 2) ? "debtor" : "accountant");
   const [localError, setLocalError] = useState<string | null>(null);
 
   const accountantSide: Side = debtorSide === "me" ? "partner" : "me";
   const t = toInt(total);
-
-  function half() {
-    if (t === null || t < 1) { setLocalError("先に支払総額を入力してください"); return; }
-    setLocalError(null);
-    const h = Math.floor(t / 2);
-    // 端数を支払う人が負担するなら、支払う額は切り上げ
-    setAmount(String(t % 2 === 0 ? h : halfBearer === "debtor" ? h + 1 : h));
-  }
+  // 割り勘のときの支払額は、割り勘する金額を入れた瞬間に自動で決まる（奇数の1円は、選んだ人が負担）
+  const autoAmount = t !== null && t >= 1 ? (t % 2 === 0 ? t / 2 : bearer === "debtor" ? (t + 1) / 2 : (t - 1) / 2) : null;
 
   function submit(ev: React.FormEvent) {
     ev.preventDefault();
-    const a = toInt(amount);
-    if (t === null || t < 1) return setLocalError("支払総額を1円以上の整数で入力してください");
-    if (a === null || a < 1) return setLocalError("支払う額を1円以上の整数で入力してください");
-    if (a > t) return setLocalError("支払う額は支払総額以下にしてください");
+    let totalPaid: number; let pay: number;
+    if (split) {
+      if (t === null || t < 1) return setLocalError("割り勘する金額を1円以上の整数で入力してください");
+      if (autoAmount === null || autoAmount < 1) return setLocalError("支払額が0円になるため登録できません");
+      totalPaid = t; pay = autoAmount;
+    } else {
+      const a = toInt(amount);
+      if (a === null || a < 1) return setLocalError("支払額を1円以上の整数で入力してください");
+      pay = a;
+      // 以前の記録で総額と支払額が違うものは、総額をそのまま残す
+      totalPaid = initial && e?.totalPaid !== undefined && e.totalPaid >= a && !wasSplit ? e.totalPaid : a;
+    }
     setLocalError(null);
-    onSubmit({ title, memo, entry: { kind: "manual", occurredOn: date, debtorSide, totalPaid: t, amount: a } });
+    onSubmit({ title, memo, entry: { kind: "manual", occurredOn: date, occurredTime: time || null, debtorSide, totalPaid, amount: pay } });
   }
 
   return (
     <form onSubmit={submit}>
       <ErrorText message={localError ?? error} />
-      <CommonFields {...{ title, setTitle, memo, setMemo, date, setDate }} />
-      <Field group label="支払う人（これからお金を払う人）" hint={`選んだ人の「未支払い」に追加されます。受け取る側（会計者）は ${nameOf(accountantSide, me, partner)} です`}>
+      <CommonFields {...{ title, setTitle, memo, setMemo, date, setDate, time, setTime }} />
+      <Field group label="支払う人（これからお金を払う人）" hint={`選んだ人の「未支払い」に追加されます。受け取る側は ${nameOf(accountantSide, me, partner)} です`}>
         <SidePicker name="debtorSide" value={debtorSide} onChange={setDebtorSide} me={me} partner={partner} />
       </Field>
-      <Field label="支払総額（円）">
-        <input inputMode="numeric" value={total} onChange={(e) => setTotal(e.target.value)} required className={inputClass} />
-      </Field>
-      <Field label="支払う額（円）" hint="総額のうち、支払う人が返す金額です">
-        <input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} required className={inputClass} />
-      </Field>
-      <div className="mb-4 rounded-xl bg-accent-soft/50 p-3 text-sm">
-        <p className="mb-2">総額を半分にする（奇数のときの端数）</p>
-        <div className="mb-2 grid grid-cols-2 gap-2">
-          {([["accountant", "会計者が負担"], ["debtor", "支払う人が負担"]] as const).map(([v, label]) => (
-            <label key={v} className={`flex min-h-11 cursor-pointer items-center justify-center rounded-xl border px-2 text-center ${halfBearer === v ? "border-accent-strong bg-field font-semibold" : "border-border bg-field"}`}>
-              <input type="radio" name="halfBearer" checked={halfBearer === v} onChange={() => setHalfBearer(v)} className="sr-only" />{label}
-            </label>
-          ))}
-        </div>
-        <Button type="button" variant="ghost" onClick={half}>半分にする</Button>
-      </div>
+      <label className="mb-4 flex min-h-12 cursor-pointer items-center justify-between gap-3 rounded-xl border border-border bg-field px-4 text-sm font-semibold">
+        割り勘にする
+        <input type="checkbox" role="switch" name="split" checked={split} onChange={(ev) => setSplit(ev.target.checked)} className="relative h-7 w-12 shrink-0 cursor-pointer appearance-none rounded-full bg-border transition-colors before:absolute before:left-0.5 before:top-0.5 before:h-6 before:w-6 before:rounded-full before:bg-white before:shadow before:transition-transform checked:bg-primary checked:before:translate-x-5" />
+      </label>
+      {split ? (
+        <>
+          <Field label="割り勘する金額（円）" hint="入力すると、すぐ半分の額が計算されます">
+            <input name="total" inputMode="numeric" value={total} onChange={(ev) => setTotal(ev.target.value)} required className={inputClass} />
+          </Field>
+          <Field group label="端数（1円）を負担する人" hint="金額が奇数のとき、負担する人が1円多く出します">
+            <SidePicker name="bearer" value={bearer === "debtor" ? debtorSide : accountantSide}
+              onChange={(sd) => setBearer(sd === debtorSide ? "debtor" : "accountant")} me={me} partner={partner} />
+          </Field>
+          <div className="mb-4 rounded-xl bg-accent-soft/50 p-3 text-sm" aria-live="polite">
+            {autoAmount !== null
+              ? <p>支払額：<strong>{formatYen(autoAmount)}</strong>（{nameOf(debtorSide, me, partner)} が払います）</p>
+              : <p className="text-muted">金額を入力すると、ここに支払額が出ます。</p>}
+          </div>
+        </>
+      ) : (
+        <Field label="支払額（円）">
+          <input name="amount" inputMode="numeric" value={amount} onChange={(ev) => setAmount(ev.target.value)} required className={inputClass} />
+        </Field>
+      )}
       <Button type="submit" busy={busy}>{submitLabel}</Button>
     </form>
   );
 }
 
 // ---------- ガソリン代 ----------
+type Route = { id: string; name: string; distanceTenths: number };
+
+/** 距離テンプレ：押すと距離が入る。追加・削除もここでできる（二人で共通） */
+function RoutePicker({ distance, onPick }: { distance: string; onPick: (km: string) => void }) {
+  const [routes, setRoutes] = useState<Route[] | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    const r = await callApi<{ routes: Route[] }>("GET", "/api/gas-routes");
+    if (r.ok) setRoutes(r.data.routes);
+  }, []);
+  useEffect(() => { const t = setTimeout(() => void load(), 0); return () => clearTimeout(t); }, [load]);
+  async function add() {
+    if (busy) return;
+    setBusy(true); setErr(null);
+    const r = await callApi("POST", "/api/gas-routes", { name, distance: distance.trim() });
+    setBusy(false);
+    if (!r.ok) { setErr(r.message); return; }
+    setName(""); setAdding(false); await load();
+  }
+  async function remove(rt: Route) {
+    if (busy) return;
+    setBusy(true); setErr(null);
+    const r = await callApi("DELETE", `/api/gas-routes/${rt.id}`);
+    setBusy(false);
+    if (!r.ok) setErr(r.message); else await load();
+  }
+  return (
+    <div className="mb-4">
+      <p className="mb-1 text-sm font-semibold">距離のテンプレ</p>
+      {routes && routes.length === 0 && <p className="mb-2 text-xs text-muted">まだありません。距離を入力して「テンプレに追加」で登録できます。</p>}
+      <ul className="mb-2 flex flex-col gap-2">
+        {(routes ?? []).map((rt) => (
+          <li key={rt.id} className="grid grid-cols-[1fr_auto] gap-2">
+            <button type="button" onClick={() => onPick(tenthsToText(rt.distanceTenths))}
+              className="min-h-11 rounded-xl border border-border bg-field px-3 text-left text-sm">
+              {rt.name}（{tenthsToText(rt.distanceTenths)}km）
+            </button>
+            <button type="button" aria-label={`${rt.name}のテンプレを削除`} disabled={busy} onClick={() => void remove(rt)}
+              className="min-h-11 min-w-11 rounded-xl border border-border bg-surface text-sm text-muted">削除</button>
+          </li>
+        ))}
+      </ul>
+      {adding ? (
+        <div className="flex flex-col gap-2 rounded-xl bg-accent-soft/50 p-3">
+          <p className="text-xs text-muted">いま入力している距離（{distance.trim() || "未入力"}km）を、名前をつけて登録します。</p>
+          <input aria-label="テンプレの名前" value={name} maxLength={30} placeholder="例：しゅと家⇔りな家往復" onChange={(e) => setName(e.target.value)} className={inputClass} />
+          <div className="grid grid-cols-2 gap-2">
+            <Button type="button" variant="ghost" onClick={() => { setAdding(false); setErr(null); }}>やめる</Button>
+            <Button type="button" busy={busy} onClick={() => void add()}>登録する</Button>
+          </div>
+        </div>
+      ) : (
+        <Button type="button" variant="ghost" onClick={() => setAdding(true)}>＋ 今の距離をテンプレに追加</Button>
+      )}
+      <ErrorText message={err} />
+    </div>
+  );
+}
+
 export function GasForm({ me, partner, submitLabel, busy, error, onSubmit, initial, defaults }: Common & {
   defaults?: { distanceTenths: number; efficiencyTenths: number; priceTenths: number } | null;
 }) {
-  const e = initial?.entry as { accountantSide?: Side; bearer?: "accountant" | "other"; distance?: string; efficiency?: string; price?: string; occurredOn?: string } | undefined;
+  const e = initial?.entry as { accountantSide?: Side; bearer?: "accountant" | "other"; distance?: string; efficiency?: string; price?: string; occurredOn?: string; occurredTime?: string | null } | undefined;
   const [title, setTitle] = useState(initial?.title ?? "ガソリン代");
   const [memo, setMemo] = useState(initial?.memo ?? "");
   const [date, setDate] = useState(e?.occurredOn ?? todayJst());
-  const [accountantSide, setAccountantSide] = useState<Side>(e?.accountantSide ?? "me");
+  const [time, setTime] = useState(initial ? (e?.occurredTime ?? "") : nowTimeJst());
+  // 画面で選ぶのは「支払う人」。ガソリン代を払った会計者は、その相手
+  const [debtorSide, setDebtorSide] = useState<Side>(e?.accountantSide ? (e.accountantSide === "me" ? "partner" : "me") : "partner");
   const [bearer, setBearer] = useState<"accountant" | "other">(e?.bearer ?? "accountant");
   const [distance, setDistance] = useState(e?.distance ?? (defaults ? tenthsToText(defaults.distanceTenths) : ""));
   const [efficiency, setEfficiency] = useState(e?.efficiency ?? (defaults ? tenthsToText(defaults.efficiencyTenths) : ""));
   const [price, setPrice] = useState(e?.price ?? (defaults ? tenthsToText(defaults.priceTenths) : ""));
   const [localError, setLocalError] = useState<string | null>(null);
 
+  const accountantSide: Side = debtorSide === "me" ? "partner" : "me";
   const d = parseTenths(distance, GAS_LIMITS.distanceKm);
   const f = parseTenths(efficiency, GAS_LIMITS.kmPerLiter);
   const p = parseTenths(price, GAS_LIMITS.yenPerLiter);
@@ -145,39 +229,38 @@ export function GasForm({ me, partner, submitLabel, busy, error, onSubmit, initi
     () => (d !== null && f !== null && p !== null ? calcGas({ distanceTenths: d, efficiencyTenths: f, priceTenths: p, bearer }) : null),
     [d, f, p, bearer],
   );
-  const otherSide: Side = accountantSide === "me" ? "partner" : "me";
 
   function submit(ev: React.FormEvent) {
     ev.preventDefault();
     if (d === null) return setLocalError(`距離は0より大きく${GAS_LIMITS.distanceKm.toLocaleString("ja-JP")}以下、小数第1位までで入力してください`);
     if (f === null) return setLocalError(`燃費は0より大きく${GAS_LIMITS.kmPerLiter}以下、小数第1位までで入力してください`);
     if (p === null) return setLocalError(`単価は0より大きく${GAS_LIMITS.yenPerLiter.toLocaleString("ja-JP")}以下、小数第1位までで入力してください`);
-    if (!preview || preview.repay < 1) return setLocalError("返す額が0円になるため登録できません");
+    if (!preview || preview.repay < 1) return setLocalError("支払額が0円になるため登録できません");
     setLocalError(null);
-    onSubmit({ title, memo, entry: { kind: "gas", occurredOn: date, accountantSide, bearer, distance: distance.trim(), efficiency: efficiency.trim(), price: price.trim() } });
+    onSubmit({ title, memo, entry: { kind: "gas", occurredOn: date, occurredTime: time || null, accountantSide, bearer, distance: distance.trim(), efficiency: efficiency.trim(), price: price.trim() } });
   }
 
   return (
     <form onSubmit={submit}>
       <ErrorText message={localError ?? error} />
-      <CommonFields {...{ title, setTitle, memo, setMemo, date, setDate }} />
-      <Field group label="会計者（ガソリン代を払った人）">
-        <SidePicker name="accountantSide" value={accountantSide} onChange={setAccountantSide} me={me} partner={partner} />
+      <CommonFields {...{ title, setTitle, memo, setMemo, date, setDate, time, setTime }} />
+      <Field group label="支払う人（ガソリン代を払う人）" hint={`${nameOf(accountantSide, me, partner)} が立て替えた、という記録になります`}>
+        <SidePicker name="debtorSide" value={debtorSide} onChange={setDebtorSide} me={me} partner={partner} />
       </Field>
+      <RoutePicker distance={distance} onPick={setDistance} />
       <Field label="距離（km）" hint="小数第1位まで"><input inputMode="decimal" value={distance} onChange={(e) => setDistance(e.target.value)} required className={inputClass} /></Field>
       <Field label="燃費（km/L）" hint="小数第1位まで"><input inputMode="decimal" value={efficiency} onChange={(e) => setEfficiency(e.target.value)} required className={inputClass} /></Field>
       <Field label="単価（円/L）" hint="小数第1位まで"><input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} required className={inputClass} /></Field>
       <Field group label="端数（1円）を負担する人" hint="総額が奇数のとき、負担する人が多く出します">
-        <SidePicker name="bearer" value={bearer === "accountant" ? "me" : "partner"} onChange={(s) => setBearer(s === "me" ? "accountant" : "other")} me={me} partner={partner}
-          labels={[`会計者（${(accountantSide === "me" ? me : partner).nickname}）`, `もう一人（${(otherSide === "me" ? me : partner).nickname}）`]} />
+        <SidePicker name="bearer" value={bearer === "accountant" ? accountantSide : debtorSide} onChange={(sd) => setBearer(sd === accountantSide ? "accountant" : "other")} me={me} partner={partner} />
       </Field>
       <div className="mb-4 rounded-xl bg-accent-soft/50 p-3 text-sm" aria-live="polite">
         {preview ? (
           <>
             <p>使用量：{(preview.usageHundredths / 100).toFixed(2)} L</p>
             <p>総額：<strong>{formatYen(preview.total)}</strong></p>
-            <p>{nameOf(otherSide, me, partner)} が {nameOf(accountantSide, me, partner)} に返す額：<strong>{formatYen(preview.repay)}</strong></p>
-            {preview.repay < 1 && <p className="text-danger">返す額が0円のため登録できません</p>}
+            <p>{nameOf(debtorSide, me, partner)} の支払額：<strong>{formatYen(preview.repay)}</strong></p>
+            {preview.repay < 1 && <p className="text-danger">支払額が0円のため登録できません</p>}
           </>
         ) : <p className="text-muted">距離・燃費・単価を入力すると、ここに計算結果が出ます。</p>}
       </div>
@@ -188,10 +271,11 @@ export function GasForm({ me, partner, submitLabel, busy, error, onSubmit, initi
 
 // ---------- 割り勘 ----------
 export function SplitForm({ me, partner, submitLabel, busy, error, onSubmit, initial }: Common) {
-  const e = initial?.entry as { myAmount?: number; partnerAmount?: number; bearerSide?: Side; occurredOn?: string } | undefined;
+  const e = initial?.entry as { myAmount?: number; partnerAmount?: number; bearerSide?: Side; occurredOn?: string; occurredTime?: string | null } | undefined;
   const [title, setTitle] = useState(initial?.title ?? "");
   const [memo, setMemo] = useState(initial?.memo ?? "");
   const [date, setDate] = useState(e?.occurredOn ?? todayJst());
+  const [time, setTime] = useState(e?.occurredTime ?? "");
   const [mine, setMine] = useState(e?.myAmount !== undefined ? String(e.myAmount) : "");
   const [theirs, setTheirs] = useState(e?.partnerAmount !== undefined ? String(e.partnerAmount) : "");
   const [bearerSide, setBearerSide] = useState<Side>(e?.bearerSide ?? "me");
@@ -207,7 +291,7 @@ export function SplitForm({ me, partner, submitLabel, busy, error, onSubmit, ini
     if (a + b < 1) return setLocalError("会計額の合計は1円以上にしてください");
     if (result && !result.needed) return setLocalError("精算は不要です（負担額が同じため、記録は作りません）");
     setLocalError(null);
-    onSubmit({ title, memo, entry: { kind: "split", occurredOn: date, myAmount: a, partnerAmount: b, bearerSide } });
+    onSubmit({ title, memo, entry: { kind: "split", occurredOn: date, occurredTime: time || null, myAmount: a, partnerAmount: b, bearerSide } });
   }
 
   const who = (side: "A" | "B") => (side === "A" ? `${me.nickname}（あなた）` : partner.nickname);
@@ -215,7 +299,7 @@ export function SplitForm({ me, partner, submitLabel, busy, error, onSubmit, ini
   return (
     <form onSubmit={submit}>
       <ErrorText message={localError ?? error} />
-      <CommonFields {...{ title, setTitle, memo, setMemo, date, setDate }} />
+      <CommonFields {...{ title, setTitle, memo, setMemo, date, setDate, time, setTime }} />
       <Field label={`${me.nickname}（あなた）の会計額（円）`} hint="あなたが払った合計。払っていなければ0">
         <input inputMode="numeric" value={mine} onChange={(e) => setMine(e.target.value)} className={inputClass} />
       </Field>

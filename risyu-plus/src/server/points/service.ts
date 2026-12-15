@@ -107,7 +107,7 @@ export async function setTodayClear(user: AuthUser, cleared: boolean, now = new 
 
 /** 管理者による、過去（今日まで）のクリア判定の修正。ポイントは自動で計算し直される */
 export async function adminSetClear(admin: AuthUser, targetId: string, day: string, cleared: boolean, now = new Date()): Promise<void> {
-  if (admin.role !== "admin") throw new ApiError("forbidden", "この操作は管理者だけができます");
+  if (admin.role !== "member") throw new ApiError("forbidden", "この操作はポイカツの管理者だけができます");
   if (!isValidDate(day) || day < "2000-01-01") throw new ApiError("bad_request", "日付が正しくありません");
   if (day > jstToday(now)) throw new ApiError("bad_request", "未来の日付は修正できません");
   const u = await query(`select 1 from public.users where id = $1`, [targetId]);
@@ -154,7 +154,7 @@ export async function getHome(user: AuthUser, now = new Date()): Promise<PointsH
   return {
     today, weekStart, goal, todayCleared, streak: mine.streak, points: mine.points,
     nextAward: todayCleared ? 0 : pointsForStreak(currentStreak(mine.clearedDays, addDays(today, -1)) + 1),
-    week, partner, isAdmin: user.role === "admin",
+    week, partner, isAdmin: user.role === "member", // ポイカツの管理者は「メンバー」の側（しゅと）
   };
 }
 

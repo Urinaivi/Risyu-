@@ -42,6 +42,9 @@ export function useSubmit() {
   return { submit, busy, error, setError };
 }
 
+export function nowTimeJst(): string {
+  return new Date().toLocaleTimeString("sv-SE", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit" });
+}
 export function todayJst(): string {
   return new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
 }

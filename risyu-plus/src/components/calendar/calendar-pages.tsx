@@ -2,7 +2,7 @@
 import { Who } from "@/components/people";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { Button, Card, ConfirmButton, ErrorText, Field, inputClass } from "@/components/ui";
+import { Button, Card, ConfirmButton, ErrorText, Field, Modal, inputClass } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
 import { DISCLAIMER, type CycleInfo } from "@/lib/cycle-calc";
 import { addDays, diffDays, shiftMonth, weekday } from "@/lib/date";
@@ -98,7 +98,7 @@ export function CalendarView() {
                   className={[
                     "relative flex min-h-14 flex-col items-center rounded-lg border p-1 text-sm",
                     inMonth ? "" : "opacity-40",
-                    period ? "bg-accent text-white" : pred.fertile ? "bg-ok/15" : "bg-field",
+                    period ? "bg-accent text-white" : pred.fertile ? "bg-fertile" : "bg-field",
                     pred.period ? "border-2 border-dashed border-accent-strong" : "border-border",
                     d === today ? "ring-2 ring-primary" : "",
                     selected === d ? "outline outline-2 outline-offset-1 outline-accent-strong" : "",
@@ -121,7 +121,7 @@ export function CalendarView() {
           <li>● 不正出血・少量出血</li>
           <li><span className="rounded border-2 border-dashed border-accent-strong px-1">点線</span> 生理予定の目安</li>
           <li>◎ 排卵予定日の目安</li>
-          <li><span className="rounded bg-ok/15 px-1">薄い緑</span> 妊娠しやすい時期の目安</li>
+          <li><span className="rounded bg-fertile px-1">薄い紫</span> 妊娠しやすい時期の目安</li>
         </ul>
         {data && data.cycle.uncertain && <p className="mt-2 text-xs text-muted">「？」は、周期のばらつきなどで目安の信頼性が低いことを表します。</p>}
         {data && data.cycle.status === "none" && <p className="mt-2 text-xs text-muted">生理の記録がまだ少ないため、予測は表示していません。</p>}
@@ -248,6 +248,7 @@ export function CycleView() {
   const [data, setData] = useState<CycleData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showChecks, setShowChecks] = useState(false);
+  const [adding, setAdding] = useState(false);
 
   const load = useCallback(async () => {
     const r = await callApi<CycleData>("GET", "/api/cycle");
@@ -268,9 +269,13 @@ export function CycleView() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between">
+      <Link href="/calendar" className="text-sm text-accent-strong underline">← カレンダー</Link>
+      <div className="flex items-center justify-between gap-3">
         <h1 className="text-xl font-semibold text-primary">生理の記録と予測</h1>
-        <Link href="/calendar" className="text-sm text-accent-strong underline">← カレンダー</Link>
+        {data.canEdit && (
+          <button type="button" onClick={() => setAdding(true)} aria-label="生理の記録を追加する"
+            className="inline-flex min-h-11 items-center rounded-full bg-primary px-5 text-sm font-bold text-primary-text shadow-sm">＋ 追加</button>
+        )}
       </div>
       <ErrorText message={error} />
       <Disclaimer />
@@ -329,7 +334,9 @@ export function CycleView() {
         )}
       </Card>
 
-      {data.canEdit && <AddPeriod today={data.today} hasOpen={data.periods.some((p) => p.end === null)} onDone={load} />}
+      <Modal open={adding} onClose={() => setAdding(false)} title="生理の記録を追加">
+        {adding && <AddPeriod today={data.today} hasOpen={data.periods.some((p) => p.end === null)} onDone={() => { setAdding(false); void load(); }} />}
+      </Modal>
 
       <Card title="生理の記録">
         {data.periods.length === 0 && <p className="text-sm text-muted">まだ記録がありません。</p>}
@@ -369,14 +376,14 @@ function AddPeriod({ today, hasOpen, onDone }: { today: string; hasOpen: boolean
   const [end, setEnd] = useState("");
   const { busy, error, run } = useAction(onDone);
   return (
-    <Card title="生理の記録を追加（管理者のみ）">
+    <div>
       <ErrorText message={error} />
       {hasOpen && <p className="mb-3 text-xs text-muted">終了日が空の記録があります。新しい記録を追加する前に、その記録の終了日を入れてください。</p>}
       <Field label="開始日"><input type="date" className={inputClass} value={start} max={today} onChange={(e) => setStart(e.target.value)} /></Field>
       <Field label="終了日（続いている場合は空のまま）"><div className="flex items-center gap-2"><input type="date" className={inputClass} value={end} max={today} min={start} onChange={(e) => setEnd(e.target.value)} />{end && <button type="button" onClick={() => setEnd("")} className="min-h-11 shrink-0 rounded-full border border-border bg-field px-4 text-sm font-semibold">なしにする</button>}</div></Field>
       <ConfirmButton variant="primary" label="追加する" confirmLabel="記録する" busy={busy} message={`${start || "（日付未入力）"}からの生理を記録します。`}
         onConfirm={() => run(() => callApi("POST", "/api/periods", { start, end: end || null }), () => setEnd(""))} />
-    </Card>
+    </div>
   );
 }
 

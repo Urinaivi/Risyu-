@@ -7,7 +7,7 @@ import { ensureCatalog } from "./tickets";
 
 const D = (c: string) => `to_char(${c}, 'YYYY-MM-DD')`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const need = (u: AuthUser) => { if (u.role !== "admin") throw new ApiError("forbidden", "この操作は管理者だけができます"); };
+const need = (u: AuthUser) => { if (u.role !== "member") throw new ApiError("forbidden", "この操作はポイカツの管理者だけができます"); };
 const idOf = (v: string, what: string) => { if (!UUID.test(v)) throw new ApiError("not_found", `${what}が見つかりません`); return v; };
 
 export type AdminCatalogItem = { id: string; name: string; description: string; cost: number; released: boolean };

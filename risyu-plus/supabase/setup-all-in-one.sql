@@ -1003,4 +1003,62 @@ alter table public.points_ticket_requests enable row level security;
 alter table public.points_notices         enable row level security;
 insert into app_internal.migrations (version, name, checksum) values ('20261213000200', '20261213000200_points_tickets.sql', 'f514efa4af1c853c400606b7bd908b03058de85511c2187a95ae7b9557ffb6e2');
 
+-- ===== 20261214000100_money_time_gas_routes.sql =====
+-- お金の記録に「時分」を追加（これまでの記録は時分なし＝空のまま）と、ガソリン代の距離テンプレ
+
+alter table public.debts add column occurred_time time without time zone;
+
+-- 履歴のある記録は項目名とメモ以外を変えられない決まりに、時分も加える
+create or replace function public.debts_guard_update() returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  if old.deleted_at is not null then
+    raise exception 'deleted debts cannot be changed' using errcode = '23514';
+  end if;
+  if public.debt_has_history(old.id) then
+    if (new.amount, new.total_paid, new.paid_by, new.debtor_id, new.occurred_on, new.occurred_time, new.source, new.source_detail)
+       is distinct from (old.amount, old.total_paid, old.paid_by, old.debtor_id, old.occurred_on, old.occurred_time, old.source, old.source_detail)
+       or new.deleted_at is not null then
+      raise exception 'debt has payments' using errcode = '23514';
+    end if;
+  end if;
+  new.version := old.version + 1;
+  new.updated_at := pg_catalog.now();
+  return new;
+end
+$$;
+
+-- ガソリン代の距離テンプレ（二人で共通）。距離は10倍した整数で保存する
+create table public.gas_routes (
+  id              uuid primary key default gen_random_uuid(),
+  name            text not null check (char_length(name) between 1 and 30),
+  distance_tenths integer not null check (distance_tenths between 1 and 1000000),
+  created_by      uuid references public.users (id),
+  created_at      timestamptz not null default now()
+);
+alter table public.gas_routes enable row level security;
+insert into app_internal.migrations (version, name, checksum) values ('20261214000100', '20261214000100_money_time_gas_routes.sql', '69207431ae84ca319e8bc9d04f2edc9f7377d9b7cf30ae35bf3c98479c16d01c');
+
+-- ===== 20261214000200_wish_images.sql =====
+-- ほしいものの画像：端末で小さくした画像を、このDBに保存する（画像URLを自分で探さなくてよくする）
+create table public.wish_images (
+  id         uuid primary key default gen_random_uuid(),
+  owner_id   uuid not null references public.users (id),
+  mime       text not null check (mime = 'image/jpeg'),
+  data       text not null check (char_length(data) between 100 and 400000),   -- base64
+  created_at timestamptz not null default now()
+);
+create index wish_images_owner_idx on public.wish_images (owner_id, created_at);
+alter table public.wish_images enable row level security;
+
+-- ほしいものの image_url は、https のURL か、この保存画像のURLだけ
+alter table public.wish_items drop constraint wish_items_image_url_check;
+alter table public.wish_items add constraint wish_items_image_url_check check (
+  image_url is null or (char_length(image_url) <= 500 and (
+    image_url ~ '^https://' or image_url ~ '^/api/wish-images/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+  ))
+);
+insert into app_internal.migrations (version, name, checksum) values ('20261214000200', '20261214000200_wish_images.sql', 'ccd216596490b995221062c777bb9231bc3ea49bdd1bae50cdafed1dc04766a3');
+
 commit;

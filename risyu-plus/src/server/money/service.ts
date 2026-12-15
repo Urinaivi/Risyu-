@@ -6,17 +6,18 @@ import { calcGas, calcSplit, debtStatus, type DebtStatus } from "../../lib/money
 // ---------- 入力の形（検証済みのもの） ----------
 export type Side = "me" | "partner";
 export type EntryInput =
-  | { kind: "manual"; occurredOn: string; debtorSide: Side; totalPaid: number; amount: number }
+  | { kind: "manual"; occurredOn: string; occurredTime?: string | null; debtorSide: Side; totalPaid: number; amount: number }
   | {
       kind: "gas";
       occurredOn: string;
+      occurredTime?: string | null;
       accountantSide: Side;
       bearer: "accountant" | "other";
       distanceTenths: number;
       efficiencyTenths: number;
       priceTenths: number;
     }
-  | { kind: "split"; occurredOn: string; myAmount: number; partnerAmount: number; bearerSide: Side };
+  | { kind: "split"; occurredOn: string; occurredTime?: string | null; myAmount: number; partnerAmount: number; bearerSide: Side };
 
 type Computed = {
   paidBy: string;
@@ -24,6 +25,7 @@ type Computed = {
   totalPaid: number;
   amount: number;
   occurredOn: string;
+  occurredTime: string | null;
   source: "manual" | "gas" | "split";
   sourceDetail: Record<string, unknown>;
 };
@@ -42,7 +44,7 @@ export function computeEntry(e: EntryInput, meId: string, partnerId: string): Co
     if (e.amount > e.totalPaid) throw bad("支払う額は支払総額以下にしてください");
     return {
       debtorId: idOf(e.debtorSide), paidBy: other(e.debtorSide),
-      totalPaid: e.totalPaid, amount: e.amount, occurredOn: e.occurredOn, source: "manual", sourceDetail: {},
+      totalPaid: e.totalPaid, amount: e.amount, occurredOn: e.occurredOn, occurredTime: e.occurredTime ?? null, source: "manual", sourceDetail: {},
     };
   }
   if (e.kind === "gas") {
@@ -51,7 +53,7 @@ export function computeEntry(e: EntryInput, meId: string, partnerId: string): Co
     if (g.repay < 1) throw bad("返す額が0円になるため登録できません");
     return {
       paidBy: idOf(e.accountantSide), debtorId: other(e.accountantSide),
-      totalPaid: g.total, amount: g.repay, occurredOn: e.occurredOn, source: "gas",
+      totalPaid: g.total, amount: g.repay, occurredOn: e.occurredOn, occurredTime: e.occurredTime ?? null, source: "gas",
       sourceDetail: {
         distanceTenths: e.distanceTenths, efficiencyTenths: e.efficiencyTenths, priceTenths: e.priceTenths,
         bearer: e.bearer, usageHundredths: g.usageHundredths,
@@ -65,7 +67,7 @@ export function computeEntry(e: EntryInput, meId: string, partnerId: string): Co
   const creditorSide: Side = r.creditor === "A" ? "me" : "partner";
   return {
     paidBy: idOf(creditorSide), debtorId: other(creditorSide),
-    totalPaid: r.total, amount: r.amount, occurredOn: e.occurredOn, source: "split",
+    totalPaid: r.total, amount: r.amount, occurredOn: e.occurredOn, occurredTime: e.occurredTime ?? null, source: "split",
     sourceDetail: {
       amounts: { [meId]: e.myAmount, [partnerId]: e.partnerAmount },
       bearerId: idOf(e.bearerSide),
@@ -77,7 +79,7 @@ export function computeEntry(e: EntryInput, meId: string, partnerId: string): Co
 export type DebtView = {
   id: string; title: string; paidBy: string; paidByName: string; debtorId: string; debtorName: string;
   totalPaid: number; amount: number; remaining: number; status: DebtStatus;
-  occurredOn: string; memo: string; source: string; sourceDetail: Record<string, unknown>;
+  occurredOn: string; occurredTime: string | null; memo: string; source: string; sourceDetail: Record<string, unknown>;
   version: number; createdBy: string; createdAt: string; deletedAt: string | null; hasHistory: boolean;
 };
 export type PaymentView = {
@@ -87,14 +89,14 @@ export type PaymentView = {
 
 type DebtRow = {
   id: string; title: string; paid_by: string; paid_by_name: string; debtor_id: string; debtor_name: string;
-  total_paid: number; amount: number; remaining: number; occurred_on: string; memo: string; source: string;
+  total_paid: number; amount: number; remaining: number; occurred_on: string; occurred_time: string | null; memo: string; source: string;
   source_detail: Record<string, unknown>; version: number; created_by: string; created_at: Date;
   deleted_at: Date | null; has_history: boolean;
 };
 
 const DEBT_SELECT = `
   select d.id, d.title, d.paid_by, pu.nickname as paid_by_name, d.debtor_id, du.nickname as debtor_name,
-         d.total_paid, d.amount, public.debt_remaining(d.id) as remaining, d.occurred_on::text as occurred_on,
+         d.total_paid, d.amount, public.debt_remaining(d.id) as remaining, d.occurred_on::text as occurred_on, to_char(d.occurred_time, 'HH24:MI') as occurred_time,
          d.memo, d.source, d.source_detail, d.version, d.created_by, d.created_at, d.deleted_at,
          public.debt_has_history(d.id) as has_history
     from public.debts d
@@ -105,7 +107,7 @@ function toDebtView(r: DebtRow): DebtView {
   return {
     id: r.id, title: r.title, paidBy: r.paid_by, paidByName: r.paid_by_name, debtorId: r.debtor_id,
     debtorName: r.debtor_name, totalPaid: r.total_paid, amount: r.amount, remaining: r.remaining,
-    status: debtStatus(r.amount, r.remaining), occurredOn: r.occurred_on, memo: r.memo, source: r.source,
+    status: debtStatus(r.amount, r.remaining), occurredOn: r.occurred_on, occurredTime: r.occurred_time, memo: r.memo, source: r.source,
     sourceDetail: r.source_detail, version: r.version, createdBy: r.created_by,
     createdAt: r.created_at.toISOString(), deletedAt: r.deleted_at ? r.deleted_at.toISOString() : null,
     hasHistory: r.has_history,
@@ -121,7 +123,7 @@ export async function listDebts(view: ListView): Promise<{ debts: DebtView[]; tr
     : view === "settled" ? "d.deleted_at is null and public.debt_remaining(d.id) = 0"
     : "d.deleted_at is null and public.debt_remaining(d.id) > 0";
   const rows = await query<DebtRow>(
-    `${DEBT_SELECT} where ${where} order by d.occurred_on desc, d.created_at desc, d.id limit ${LIST_LIMIT + 1}`,
+    `${DEBT_SELECT} where ${where} order by d.occurred_on desc, d.occurred_time desc nulls last, d.created_at desc, d.id limit ${LIST_LIMIT + 1}`,
   );
   return { debts: rows.slice(0, LIST_LIMIT).map(toDebtView), truncated: rows.length > LIST_LIMIT };
 }
@@ -228,9 +230,9 @@ export async function createDebt(
   const c = computeEntry(input.entry, me, partner);
   return runMoneyOp(me, idemKey, fingerprint, async (tx) => {
     const [row] = await tx.query<{ id: string }>(
-      `insert into public.debts (title, paid_by, debtor_id, total_paid, amount, occurred_on, memo, source, source_detail, created_by)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
-      [input.title, c.paidBy, c.debtorId, c.totalPaid, c.amount, c.occurredOn, input.memo, c.source, JSON.stringify(c.sourceDetail), me],
+      `insert into public.debts (title, paid_by, debtor_id, total_paid, amount, occurred_on, occurred_time, memo, source, source_detail, created_by)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`,
+      [input.title, c.paidBy, c.debtorId, c.totalPaid, c.amount, c.occurredOn, c.occurredTime, input.memo, c.source, JSON.stringify(c.sourceDetail), me],
     );
     if (input.entry.kind === "gas") {
       await tx.query(
@@ -267,9 +269,9 @@ export async function updateDebt(
       if (computed.source !== cur[0].source) throw bad("記録の種類は変更できません");
       await tx.query(
         `update public.debts set title=$2, memo=$3, paid_by=$4, debtor_id=$5, total_paid=$6, amount=$7,
-                occurred_on=$8, source_detail=$9 where id=$1`,
+                occurred_on=$8, source_detail=$9, occurred_time=$10 where id=$1`,
         [id, input.title, input.memo, computed.paidBy, computed.debtorId, computed.totalPaid, computed.amount,
-         computed.occurredOn, JSON.stringify(computed.sourceDetail)],
+         computed.occurredOn, JSON.stringify(computed.sourceDetail), computed.occurredTime],
       );
       if (input.entry?.kind === "gas") {
         await tx.query(

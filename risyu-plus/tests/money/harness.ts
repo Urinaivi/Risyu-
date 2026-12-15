@@ -6,6 +6,7 @@ import * as money from "@/server/api/money";
 import * as offsets from "@/server/api/offsets";
 import * as cal from "@/server/api/calendar";
 import * as wishes from "@/server/api/wishes";
+import * as gasRoutes from "@/server/api/gas-routes";
 import * as letters from "@/server/api/letters";
 import * as push from "@/server/api/push";
 import * as points from "@/server/api/points";
@@ -75,6 +76,10 @@ export async function bootstrap(): Promise<Harness> {
     if (/^\/api\/offsets\/[^/]+\/reversals\/preview$/.test(path)) return offsets.reversalPreviewHandler;
     if (/^\/api\/offsets\/[^/]+\/reversals$/.test(path)) return offsets.reversalExecuteHandler;
     if (/^\/api\/offsets\/[^/]+$/.test(path)) return offsets.offsetDetailHandler;
+    if (path === "/api/gas-routes") return method === "GET" ? gasRoutes.listGasRoutesHandler : gasRoutes.createGasRouteHandler;
+    if (/^\/api\/gas-routes\/[^/]+$/.test(path)) return gasRoutes.deleteGasRouteHandler;
+    if (path === "/api/wish-images") return wishes.wishImageUploadHandler;
+    if (/^\/api\/wish-images\/[^/]+$/.test(path)) return wishes.wishImageGetHandler;
     if (path === "/api/wishes") return method === "GET" ? wishes.wishListHandler : wishes.wishCreateHandler;
     if (/^\/api\/wishes\/[^/]+$/.test(path)) return method === "GET" ? wishes.wishGetHandler : method === "PATCH" ? wishes.wishUpdateHandler : wishes.wishDeleteHandler;
     if (path === "/api/letters") return method === "GET" ? letters.letterListHandler : letters.letterCreateHandler;
@@ -125,7 +130,7 @@ export async function bootstrap(): Promise<Harness> {
     throw new Error("unknown route " + path);
   };
   const call: Harness["call"] = async (u, method, path, body, opts = {}) => {
-    const id = (path.match(/\/(?:debts|payments|offsets|memos|periods|spotting|wishes|letters|tickets|requests|notices|catalog|proposals)\/([^/?]+)/) ?? [])[1];
+    const id = (path.match(/\/(?:debts|payments|offsets|memos|periods|spotting|wishes|letters|tickets|requests|notices|catalog|proposals|gas-routes|wish-images)\/([^/?]+)/) ?? [])[1];
     const res = await route(method, path.split("?")[0])(mkReq(method, path, u, body, opts), id ? { params: Promise.resolve({ id }) } : undefined);
     const raw = Buffer.from(await res.arrayBuffer());
     let parsed: any = null;

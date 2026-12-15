@@ -3,7 +3,7 @@ import { STATUS_LABEL } from "@/lib/money-calc";
 
 export type DebtItem = {
   id: string; title: string; paidBy: string; paidByName: string; debtorId: string; debtorName: string;
-  totalPaid: number; amount: number; remaining: number; status: DebtStatus; occurredOn: string; memo: string;
+  totalPaid: number; amount: number; remaining: number; status: DebtStatus; occurredOn: string; occurredTime: string | null; memo: string;
   source: "manual" | "gas" | "split"; sourceDetail: Record<string, unknown>; version: number; createdAt: string;
   deletedAt: string | null; hasHistory: boolean;
 };
@@ -18,4 +18,8 @@ export function StatusChip({ status }: { status: DebtStatus }) {
 export function formatDate(iso: string): string {
   const [y, m, d] = iso.split("-");
   return `${y}/${Number(m)}/${Number(d)}`;
+}
+
+export function formatDateTime(iso: string, time: string | null): string {
+  return time ? `${formatDate(iso)} ${time}` : formatDate(iso);
 }

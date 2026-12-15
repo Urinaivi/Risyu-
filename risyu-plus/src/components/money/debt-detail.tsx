@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, Card, ConfirmButton, ErrorText, Field, inputClass } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
 import { formatYen, tenthsToText } from "@/lib/money-calc";
-import { formatDate, SOURCE_LABEL, StatusChip, type DebtItem } from "./debt-views";
+import { formatDate, formatDateTime, SOURCE_LABEL, StatusChip, type DebtItem } from "./debt-views";
 import { todayJst, useSubmit } from "./use-money";
 
 export type PaymentItem = {
@@ -85,7 +85,7 @@ export function DebtDetail({ id }: { id: string }) {
           {deleted ? <span className="rounded-full bg-border px-2 py-0.5 text-xs">削除済み</span> : <StatusChip status={d.status} />}
         </div>
         <dl className="grid grid-cols-[7rem_1fr] gap-y-1 text-sm">
-          <dt className="text-muted">日付</dt><dd>{formatDate(d.occurredOn)}</dd>
+          <dt className="text-muted">日時</dt><dd>{formatDateTime(d.occurredOn, d.occurredTime)}</dd>
           <dt className="text-muted">種類</dt><dd>{SOURCE_LABEL[d.source]}</dd>
           <dt className="text-muted">会計者</dt><dd><Who name={d.paidByName} size="xs" /></dd>
           <dt className="text-muted">返す人</dt><dd>{d.debtorName}</dd>

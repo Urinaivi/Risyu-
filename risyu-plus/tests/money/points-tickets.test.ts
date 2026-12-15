@@ -12,7 +12,7 @@ const EP = (w: string) => `https://web.push.apple.com/${w}`;
 const today = jstToday();
 beforeAll(async () => {
   h = await bootstrap();
-  ME = { id: h.me.id, nickname: "りな", role: "admin" };
+  ME = { id: h.partner.id, nickname: "かれ", role: "member" }; // ポイカツの管理者（修正を行う人）
   setPushSender(async (sub, msg) => { sent.push({ sub, msg }); return "ok"; });
   for (const [u, w] of [["me", "admin"], ["partner", "kare"]] as const)
     await h.call(h[u], "POST", "/api/push/subscribe", { endpoint: EP(w), keys: { p256dh: "BPk-abc_123", auth: "au-th_1" } });
@@ -126,7 +126,7 @@ describe("使用申請と承認", () => {
     expect(q.description).toContain("30分間");
     expect(new Date(q.requestedAt).getTime()).toBeGreaterThan(0);
     rid = q.id;
-    expect((await get("partner", "/api/home")).body.points).toEqual({ requests: 1, notices: 0 }); // Risyu+のホームにも知らせが出る
+    expect((await get("partner", "/api/home")).body.points).toMatchObject({ requests: 1, notices: 0 }); // Risyu+のホームにも知らせが出る
     expect((await get("me", "/api/home")).body.points.requests).toBe(0);
     expect((await get("me", "/api/points/home")).body.inbox.requests).toHaveLength(0); // 自分の申請は、自分の承認待ちには出ない
   });
@@ -231,29 +231,29 @@ describe("券を消しても、交換済みのチケットは使える", () => {
 });
 
 describe("ご褒美案の申請", () => {
-  it("入力を検証して申請できる。申請者に完了のお知らせ、管理者にだけ通知が飛ぶ", async () => {
+  it("入力を検証して申請できる。申請者に完了のお知らせ、ポイカツ管理者にだけ通知が飛ぶ", async () => {
     for (const b of [{}, { name: "", description: "x" }, { name: "x", description: "" }, { name: "あ".repeat(31), description: "x" }, { name: "x", description: "あ".repeat(301) }, { name: "x", description: "y", amount: -1 }, { name: "x", description: "y", amount: 1.5 }, { name: "x", description: "y", amount: "abc" }])
-      expect((await post("partner", "/api/points/proposals", b)).status, JSON.stringify(b)).toBe(400);
+      expect((await post("me", "/api/points/proposals", b)).status, JSON.stringify(b)).toBe(400);
     sent.length = 0;
-    const r = await post("partner", "/api/points/proposals", { name: " マッサージ券 ", description: "肩を15分もんでもらう", amount: 0 });
+    const r = await post("me", "/api/points/proposals", { name: " マッサージ券 ", description: "肩を15分もんでもらう", amount: 0 });
     expect(r.status).toBe(201);
     const row = (await h.q("select * from public.points_proposals"))[0];
-    expect(row).toMatchObject({ proposer_id: h.partner.id, name: "マッサージ券", status: "pending", amount: 0 });
-    expect(to("admin")).toHaveLength(1);
-    expect(to("kare")).toHaveLength(0);
-    const n = (await get("partner", "/api/points/home")).body.inbox.notices;
+    expect(row).toMatchObject({ proposer_id: h.me.id, name: "マッサージ券", status: "pending", amount: 0 });
+    expect(to("kare")).toHaveLength(1); // ポイカツの管理者（しゅと）だけに通知
+    expect(to("admin")).toHaveLength(0);
+    const n = (await get("me", "/api/points/home")).body.inbox.notices;
     expect(n[0]).toMatchObject({ kind: "proposal_sent" });
     expect(n[0].message).toContain("マッサージ券");
-    expect((await post("partner", `/api/points/notices/${n[0].id}/read`)).status).toBe(200);
-    expect((await post("me", `/api/points/notices/${n[0].id}/read`)).status).toBe(200); // 他人のは何も起きない
-    expect((await get("partner", "/api/points/home")).body.inbox.notices).toHaveLength(0);
+    expect((await post("me", `/api/points/notices/${n[0].id}/read`)).status).toBe(200);
+    expect((await post("partner", `/api/points/notices/${n[0].id}/read`)).status).toBe(200); // 他人のは何も起きない
+    expect((await get("me", "/api/points/home")).body.inbox.notices.filter((x: any) => x.kind === "proposal_sent")).toHaveLength(0);
     expect((await h.q("select 1 from public.points_notices where read_at is not null and kind='proposal_sent'"))).toHaveLength(1);
   });
   it("ご褒美ポイカツの通知をオフにした人には、通知が飛ばない", async () => {
-    await h.call(h.me, "PATCH", "/api/push/prefs", { points: false });
+    await h.call(h.partner, "PATCH", "/api/push/prefs", { points: false });
     sent.length = 0;
-    await post("partner", "/api/points/proposals", { name: "別案", description: "説明" });
+    await post("me", "/api/points/proposals", { name: "別案", description: "説明" });
     expect(sent).toHaveLength(0);
-    await h.call(h.me, "PATCH", "/api/push/prefs", { points: true });
+    await h.call(h.partner, "PATCH", "/api/push/prefs", { points: true });
   });
 });

@@ -4,10 +4,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Card } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
-import { GasForm, ManualForm, SplitForm, type FormValue } from "./entry-forms";
+import { GasForm, ManualForm, type FormValue } from "./entry-forms";
 import { useMoneyContext, useSubmit } from "./use-money";
 
-const TITLES = { manual: "手入力で記録", gas: "ガソリン代を記録", split: "割り勘を記録" } as const;
+const TITLES = { manual: "手入力で記録", gas: "ガソリン代を記録" } as const;
 
 export function NewEntry({ kind }: { kind: keyof typeof TITLES }) {
   const router = useRouter();
@@ -35,7 +35,7 @@ export function NewEntry({ kind }: { kind: keyof typeof TITLES }) {
   else if (!ctx.partner) body = <p className="text-sm">相手がまだ登録されていないため、記録できません。マイページから招待コードを発行してください。</p>;
   else {
     const common = { me: ctx.me, partner: ctx.partner, busy, error, onSubmit, submitLabel: "登録する" };
-    body = kind === "manual" ? <ManualForm {...common} /> : kind === "gas" ? <GasForm {...common} defaults={defaults} /> : <SplitForm {...common} />;
+    body = kind === "manual" ? <ManualForm {...common} /> : <GasForm {...common} defaults={defaults} />;
   }
 
   return (

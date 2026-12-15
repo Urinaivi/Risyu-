@@ -63,7 +63,7 @@ export async function readJson<S extends z.ZodType>(req: Request, schema: S, max
 /** ログイン済みであることを確認する。書き込み系は CSRF トークンも必須。 */
 export async function requireSession(
   req: Request,
-  opts: { write?: boolean; admin?: boolean } = {},
+  opts: { write?: boolean; admin?: boolean; pointsAdmin?: boolean } = {},
 ): Promise<AuthSession & { csrfToken: string }> {
   if (opts.write) assertSameOrigin(req);
   const token = readSessionToken(req);
@@ -75,6 +75,8 @@ export async function requireSession(
     if (!safeEqual(sent, csrfToken)) throw new ApiError("forbidden", "画面を読み込み直してから、もう一度お試しください");
   }
   if (opts.admin && session.user.role !== "admin") throw new ApiError("forbidden", "この操作は管理者だけができます");
+  // ポイカツの管理者は、Risyuの管理者（りな）ではなく、もう一人（しゅと）
+  if (opts.pointsAdmin && session.user.role !== "member") throw new ApiError("forbidden", "この操作はポイカツの管理者だけができます");
   return { ...session, csrfToken };
 }
 

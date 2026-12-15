@@ -97,7 +97,17 @@ export async function createWish(user: AuthUser, i: WishInput): Promise<Wish> {
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`,
     [user.id, i.name, i.imageUrl, i.productUrl, i.price, i.category, i.memo, i.rating, i.plannedOn, i.purchased, i.purchasedOn],
   );
+  await cleanupImages(user.id);
   return getWish(user, rows[0].id);
+}
+
+/** どのほしいものにも使われていない、1日以上前の保存画像を消す */
+async function cleanupImages(ownerId: string): Promise<void> {
+  await query(
+    `delete from public.wish_images i where i.owner_id = $1 and i.created_at < now() - interval '1 day'
+        and not exists (select 1 from public.wish_items w where w.image_url = '/api/wish-images/' || i.id::text)`,
+    [ownerId],
+  );
 }
 
 export async function updateWish(user: AuthUser, id: string, i: WishInput & { expectedVersion: number }): Promise<Wish> {
@@ -111,6 +121,7 @@ export async function updateWish(user: AuthUser, id: string, i: WishInput & { ex
     [id, user.id, i.name, i.imageUrl, i.productUrl, i.price, i.category, i.memo, i.rating, i.plannedOn, i.purchased, i.purchasedOn, i.expectedVersion],
   );
   if (!rows[0]) throw new ApiError("conflict", "ほかの操作で変更されました。画面を読み込み直してください");
+  await cleanupImages(user.id);
   return getWish(user, id);
 }
 
@@ -118,4 +129,31 @@ export async function deleteWish(user: AuthUser, id: string): Promise<void> {
   const current = await getWish(user, id);
   if (current.ownerId !== user.id) throw new ApiError("forbidden", "相手のほしいものは削除できません（閲覧のみです）");
   await query(`delete from public.wish_items where id = $1 and owner_id = $2`, [id, user.id]);
+  await cleanupImages(user.id);
+}
+
+// ---------- 保存画像 ----------
+const SAVED = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_IMAGES = 600;
+
+/** 端末で小さくしたJPEG（base64）を保存して、表示用のURLを返す */
+export async function saveImage(user: AuthUser, base64: string): Promise<{ url: string }> {
+  const b64 = base64.replace(/^data:image\/jpeg;base64,/, "");
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw new ApiError("bad_request", "画像の形式が正しくありません");
+  const buf = Buffer.from(b64, "base64");
+  // JPEGの先頭（FF D8 FF）を確認する。ほかの形式は受け付けない
+  if (buf.length < 100 || buf[0] !== 0xff || buf[1] !== 0xd8 || buf[2] !== 0xff) throw new ApiError("bad_request", "JPEG画像だけ保存できます");
+  if (buf.length > 280_000) throw new ApiError("bad_request", "画像が大きすぎます");
+  await cleanupImages(user.id);
+  const n = await query<{ n: number }>(`select count(*)::int as n from public.wish_images where owner_id = $1`, [user.id]);
+  if (n[0].n >= MAX_IMAGES) throw new ApiError("conflict", "保存できる画像の数が上限です。使っていない画像は自動で消えます。しばらくしてからお試しください");
+  const r = await query<{ id: string }>(`insert into public.wish_images (owner_id, mime, data) values ($1,'image/jpeg',$2) returning id`, [user.id, b64]);
+  return { url: `/api/wish-images/${r[0].id}` };
+}
+
+export async function loadImage(id: string): Promise<Buffer> {
+  if (!SAVED.test(id)) throw new ApiError("not_found", "画像が見つかりません");
+  const r = await query<{ data: string }>(`select data from public.wish_images where id = $1`, [id]);
+  if (!r[0]) throw new ApiError("not_found", "画像が見つかりません");
+  return Buffer.from(r[0].data, "base64");
 }

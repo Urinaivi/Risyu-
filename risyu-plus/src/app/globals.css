@@ -37,6 +37,10 @@
   color-scheme: dark;
 }
 
+/* 妊娠しやすい時期の色（うすい紫）。テーマカラーでは変えない */
+:root { --fertile: #e6dbf7; }
+[data-theme="dark"] { --fertile: #55437a; }
+
 @theme inline {
   --color-bg: var(--bg);
   --color-surface: var(--surface);
@@ -50,6 +54,7 @@
   --color-accent-soft: var(--accent-soft);
   --color-danger: var(--danger);
   --color-ok: var(--ok);
+  --color-fertile: var(--fertile);
   --color-field: var(--field);
   /* 丸みのある、やさしい書体（iPhone・Mac に入っている丸ゴシック）。ないときは普通のゴシック */
   --font-sans: "Hiragino Maru Gothic ProN", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI",

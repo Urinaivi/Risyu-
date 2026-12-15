@@ -205,7 +205,7 @@ export async function createProposal(user: AuthUser, i: { name: string; descript
     return p[0].id;
   });
   void id;
-  const admins = (await query<{ id: string }>(`select id from public.users where role = 'admin' and id <> $1`, [user.id])).map((r) => r.id);
+  const admins = (await query<{ id: string }>(`select id from public.users where role = 'member' and id <> $1`, [user.id])).map((r) => r.id);
   await notifyUsers(admins, "points", { title: "Risyu+", body: "ご褒美案が申請されました✨", url: "/points", tag: "points-proposal" });
 }
 

@@ -17,16 +17,16 @@ function toInitial(d: DebtItem, meId: string): EntryBody {
   const x = d.sourceDetail as Record<string, unknown>;
   if (d.source === "gas") {
     return {
-      occurredOn: d.occurredOn, accountantSide: side(d.paidBy), bearer: x.bearer,
+      occurredOn: d.occurredOn, occurredTime: d.occurredTime, accountantSide: side(d.paidBy), bearer: x.bearer,
       distance: tenthsToText(Number(x.distanceTenths)), efficiency: tenthsToText(Number(x.efficiencyTenths)), price: tenthsToText(Number(x.priceTenths)),
     };
   }
   if (d.source === "split") {
     const amounts = x.amounts as Record<string, number>;
     const partnerId = Object.keys(amounts).find((k) => k !== meId) ?? "";
-    return { occurredOn: d.occurredOn, myAmount: amounts[meId] ?? 0, partnerAmount: amounts[partnerId] ?? 0, bearerSide: side(String(x.bearerId)) };
+    return { occurredOn: d.occurredOn, occurredTime: d.occurredTime, myAmount: amounts[meId] ?? 0, partnerAmount: amounts[partnerId] ?? 0, bearerSide: side(String(x.bearerId)) };
   }
-  return { occurredOn: d.occurredOn, debtorSide: side(d.debtorId), totalPaid: d.totalPaid, amount: d.amount };
+  return { occurredOn: d.occurredOn, occurredTime: d.occurredTime, debtorSide: side(d.debtorId), totalPaid: d.totalPaid, amount: d.amount };
 }
 
 export function EditEntry({ id }: { id: string }) {
