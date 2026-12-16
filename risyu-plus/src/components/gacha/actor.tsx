@@ -1,0 +1,128 @@
+"use client";
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
+import { AvatarStack } from "./avatar-stack";
+import { StrokeCounter, canRoam, nextDelayMs, pickAction, pickEffect, type Action, type Screen } from "@/lib/gacha/behavior";
+
+export type Cue = { n: number; action: Action; x?: number };
+type Fx = { id: number; ch: string; dx: number };
+
+const EFFECT: Partial<Record<Action, string>> = { coins: "🪙", calendar: "📅", browse: "🎁", relax: "🍵", wave: "👋", sparkle: "✨", sleep: "💤", dance: "🎵", gesture: "💭", twirl: "🌸" };
+const HOLD_MS: Partial<Record<Action, number>> = { sit: 6000, sleep: 9000, peek: 5000, dance: 3200, twirl: 1400 };
+const jstHour = (): number => (new Date().getUTCHours() + 9) % 24;
+const reduced = (): boolean => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+/** アバター1体の動きをまとめて管理する。
+ *  - アプリが開いていて、見えているあいだだけ動く（隠れたらタイマーを止める。戻っても溜まった分をまとめては動かない）
+ *  - 次の行動までは 30秒〜3分のランダム。睡眠は夜（日本時間 22時〜7時）だけ
+ *  - 横に動けるのは、動きの段階が高いときだけ（roam=true）。動いても、画面の外には出ない（0〜1 の範囲に収める） */
+export function useActor(o: { tier: number; screen: Screen; startX: number; roam: boolean; cue?: Cue; onStrokes?: (n: number) => void }) {
+  const { tier, screen, roam, cue, onStrokes } = o;
+  const [action, setAction] = useState<Action | null>(null);
+  const [x, setX] = useState(o.startX);
+  const [face, setFace] = useState<1 | -1>(1);
+  const [walkMs, setWalkMs] = useState(0);
+  const [fx, setFx] = useState<Fx[]>([]);
+  const xRef = useRef(o.startX);
+  const timers = useRef<{ next?: ReturnType<typeof setTimeout>; end?: ReturnType<typeof setTimeout> }>({});
+  const idRef = useRef(0);
+  const counter = useRef(new StrokeCounter());
+  const pending = useRef(0);
+  const flushT = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const dragging = useRef(false);
+
+  const spawn = useCallback((ch: string) => {
+    const id = ++idRef.current;
+    setFx((l) => [...l.slice(-5), { id, ch, dx: Math.round((Math.random() - 0.5) * 36) }]);
+    setTimeout(() => setFx((l) => l.filter((f) => f.id !== id)), 1400);
+  }, []);
+
+  const perform = useCallback((a: Action, target?: number) => {
+    clearTimeout(timers.current.end);
+    if (a === "walk") {
+      if (!roam || reduced()) return;
+      const to = Math.min(1, Math.max(0, target ?? Math.random()));
+      const dist = Math.abs(to - xRef.current);
+      const ms = Math.round(dist * 9000) + 300;   // ゆっくり歩く
+      setFace(to >= xRef.current ? 1 : -1);
+      setWalkMs(ms); setAction("walk"); setX(to); xRef.current = to;
+      timers.current.end = setTimeout(() => { setAction(null); setWalkMs(0); }, ms + 100);
+      return;
+    }
+    setWalkMs(0); setAction(a);
+    const e = EFFECT[a]; if (e) spawn(e);
+    timers.current.end = setTimeout(() => setAction(null), HOLD_MS[a] ?? 2800);
+  }, [roam, spawn]);
+
+  // 自分で動く（段階が0なら何もしない）
+  useEffect(() => {
+    if (tier <= 0) return;
+    const t = timers.current;
+    const schedule = () => {
+      clearTimeout(t.next);
+      t.next = setTimeout(() => {
+        const a = pickAction(tier, screen, jstHour(), Math.random);
+        if (a && !document.hidden) perform(a);
+        schedule();
+      }, nextDelayMs(Math.random));
+    };
+    const onVis = () => { if (document.hidden) { clearTimeout(t.next); clearTimeout(t.end); setAction(null); setWalkMs(0); } else schedule(); };
+    if (!document.hidden) schedule();
+    document.addEventListener("visibilitychange", onVis);
+    return () => { document.removeEventListener("visibilitychange", onVis); clearTimeout(t.next); clearTimeout(t.end); };
+  }, [tier, screen, perform]);
+
+  // ホームで二人いっしょに動く合図
+  const lastCue = useRef(0);
+  useEffect(() => {
+    if (cue && cue.n !== lastCue.current) { lastCue.current = cue.n; perform(cue.action, cue.x); }
+  }, [cue, perform]);
+
+  const flush = useCallback(() => {
+    const n = pending.current; pending.current = 0;
+    if (n > 0) onStrokes?.(n);
+  }, [onStrokes]);
+  useEffect(() => () => clearTimeout(flushT.current), []);
+
+  // 撫でる：アバターの上を横になぞる
+  const bind = {
+    onPointerDown: (e: PointerEvent<HTMLElement>) => { dragging.current = true; counter.current.reset(); counter.current.move(e.clientX); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* 対応していない端末 */ } },
+    onPointerMove: (e: PointerEvent<HTMLElement>) => {
+      if (!dragging.current) return;
+      if (counter.current.move(e.clientX) > 0) {
+        spawn(pickEffect(Math.random));
+        pending.current += 1;
+        clearTimeout(flushT.current);
+        flushT.current = setTimeout(flush, 1200);
+      }
+    },
+    onPointerUp: () => { dragging.current = false; clearTimeout(flushT.current); flush(); },
+    onPointerCancel: () => { dragging.current = false; clearTimeout(flushT.current); flush(); },
+  };
+  return { action, x, face, walkMs, fx, bind, perform };
+}
+
+export function Actor({ layers, scale, label, actor, tier, shift = 0 }: {
+  layers: string[]; scale: number; label: string; actor: ReturnType<typeof useActor>; tier: number; shift?: number;
+}) {
+  const { action, x, face, walkMs, fx, bind } = actor;
+  const W = 64 * scale;
+  const cls = action ? `av-${action}` : tier >= 1 ? "av-idle" : "";
+  return (
+    <div className="pointer-events-auto absolute bottom-0 touch-pan-y select-none" {...bind}
+      style={{
+        width: W, height: 96 * scale, cursor: "pointer",
+        left: `calc((100% - ${W}px) * ${x})`,
+        transition: walkMs ? `left ${walkMs}ms linear` : "transform .6s ease",
+        transform: shift ? `translateX(${shift}%)` : undefined,
+      }}>
+      <div className={cls} style={{ transform: face === -1 ? "scaleX(-1)" : undefined }}>
+        <AvatarStack layers={layers} scale={scale} label={label} />
+      </div>
+      {fx.map((f) => (
+        <span key={f.id} aria-hidden className="av-fx pointer-events-none absolute -top-2 text-xl" style={{ left: `calc(50% + ${f.dx}px)` }}>{f.ch}</span>
+      ))}
+    </div>
+  );
+}
+
+export { canRoam };

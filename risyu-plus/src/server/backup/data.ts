@@ -59,6 +59,7 @@ export const TABLES: TableDef[] = [
   { name: "gacha_exchanges", modes: BOTH },
   { name: "gacha_secret_notices", modes: BOTH },
   { name: "gacha_events", modes: BOTH },
+  { name: "gacha_rescue", modes: BOTH },
 ];
 
 // 一時的な情報なので、どのバックアップにも入れない（ログイン状態・試行回数・二重送信防止の記録）

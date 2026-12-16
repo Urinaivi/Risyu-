@@ -116,6 +116,15 @@ export async function claimLogin(userId: string, now = new Date()): Promise<Logi
       `select streak, best, to_char(last_date,'YYYY-MM-DD') as last_date from public.gacha_login where user_id = $1`, [userId]))[0];
     if (cur && cur.last_date >= today) return { granted: false, streak: cur.streak, best: cur.best, tickets: 0, bonus: 0, milestone: 0, balance: w.tickets };
     const streak = cur && cur.last_date === addDays(today, -1) ? cur.streak + 1 : 1;   // 1日でも空くと1日目に戻る
+    if (cur && cur.last_date < addDays(today, -1)) {
+      // 途切れた日から3日以内の最初のログインなら、救済（撫でる）が使える。それ以降は使えない
+      const brk = addDays(cur.last_date, 1);
+      if (today <= addDays(brk, 3))
+        await tx.query(
+          `insert into public.gacha_rescue (user_id, prev_streak, break_day) values ($1,$2,$3)
+           on conflict (user_id) do update set prev_streak = excluded.prev_streak, break_day = excluded.break_day, strokes = 0, day_strokes = 0, stroke_day = null, done = false`,
+          [userId, cur.streak, brk]);
+    }
     const best = Math.max(cur?.best ?? 0, streak);
     await tx.query(
       `insert into public.gacha_login (user_id, streak, best, last_date) values ($1,$2,$3,$4)
@@ -315,3 +324,41 @@ export async function adminGrant(userId: string, delta: number): Promise<number>
 }
 
 
+
+// ---------- ログイン救済 ----------
+export const RESCUE_TARGET = 100;
+export const RESCUE_DAILY_MAX = 100;
+
+/** 今、救済が使えるなら進み具合を返す（本人の分だけ） */
+export async function rescueStatus(q: Pick<Tx, "query">, userId: string, now = new Date()): Promise<{ strokes: number; target: number } | null> {
+  const today = jstToday(now);
+  const r = (await q.query<{ strokes: number; break_day: string; done: boolean }>(
+    `select strokes, to_char(break_day,'YYYY-MM-DD') as break_day, done from public.gacha_rescue where user_id=$1`, [userId]))[0];
+  if (!r || r.done || today > addDays(r.break_day, 3)) return null;
+  return { strokes: r.strokes, target: RESCUE_TARGET };
+}
+
+/** 撫でた回数を足す。1日100回まで。合計100回で、途切れる前の連続日数に今の日数を足して続けたことにする */
+export async function addRescueStrokes(userId: string, n: number, now = new Date()): Promise<{ strokes: number; target: number; restored: boolean; streak?: number }> {
+  if (!Number.isInteger(n) || n < 1 || n > RESCUE_DAILY_MAX) throw new ApiError("bad_request", "回数が正しくありません");
+  const st = await getSettings();
+  const today = jstToday(now);
+  return withTx(async (tx) => {
+    const w = await lockWallet(tx, userId);
+    const r = (await tx.query<{ prev_streak: number; break_day: string; strokes: number; day_strokes: number; stroke_day: string | null; done: boolean }>(
+      `select prev_streak, to_char(break_day,'YYYY-MM-DD') as break_day, strokes, day_strokes, to_char(stroke_day,'YYYY-MM-DD') as stroke_day, done from public.gacha_rescue where user_id=$1 for update`, [userId]))[0];
+    if (!r || r.done || today > addDays(r.break_day, 3)) throw new ApiError("conflict", "いまは救済を使えません");
+    const usedToday = r.stroke_day === today ? r.day_strokes : 0;
+    const add = Math.min(n, RESCUE_DAILY_MAX - usedToday, RESCUE_TARGET - r.strokes);
+    const strokes = r.strokes + add;
+    const done = strokes >= RESCUE_TARGET;
+    await tx.query(`update public.gacha_rescue set strokes=$2, day_strokes=$3, stroke_day=$4, done=$5 where user_id=$1`, [userId, strokes, usedToday + add, today, done]);
+    if (!done) return { strokes, target: RESCUE_TARGET, restored: false };
+    const cur = (await tx.query<{ streak: number; best: number }>(`select streak, best from public.gacha_login where user_id=$1 for update`, [userId]))[0];
+    const streak = r.prev_streak + (cur?.streak ?? 0);
+    await tx.query(`update public.gacha_login set streak=$2, best=greatest(best,$2) where user_id=$1`, [userId, streak]);
+    const ms = st.milestones[String(streak)] ?? 0;
+    await grant(tx, userId, w, ms, "login_milestone", `login-ms-rescue:${streak}:${today}`);
+    return { strokes, target: RESCUE_TARGET, restored: true, streak };
+  });
+}

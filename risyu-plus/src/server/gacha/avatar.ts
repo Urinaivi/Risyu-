@@ -7,7 +7,8 @@ import type { Category, Rarity } from "../../lib/gacha/engine";
 import { query, withTx, type Tx } from "../db";
 import { ApiError } from "../errors";
 import { notifyUsers } from "../push/service";
-import { ensureSeed } from "./service";
+import { motionTier } from "../../lib/gacha/behavior";
+import { ensureSeed, rescueStatus } from "./service";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const idOf = (v: string, what: string) => { if (!UUID.test(v)) throw new ApiError("not_found", `${what}が見つかりません`); return v; };
@@ -59,7 +60,8 @@ async function loadEquipment(q: Pick<Tx, "query">, userId: string) {
   return { name: r[0]?.name ?? null, equipment: r[0] ? normalizeEquipment(r[0].equipment) : DEFAULT_EQUIPMENT };
 }
 
-export type AvatarView = { userId: string; nickname: string; avatarName: string | null; streak: number; layers: string[]; isMe: boolean };
+// motion と rescue は、本人の分だけ返す。相手の分は、相手に見せない（内部の仕組みなので）
+export type AvatarView = { userId: string; nickname: string; avatarName: string | null; streak: number; layers: string[]; isMe: boolean; motion?: number; rescue?: { strokes: number; target: number } | null };
 
 export async function getAvatars(userId: string, now = new Date()): Promise<{ avatars: AvatarView[] }> {
   await ensureStarter();
@@ -72,7 +74,11 @@ export async function getAvatars(userId: string, now = new Date()): Promise<{ av
     const l = (await query<{ streak: number; last_date: string }>(`select streak, to_char(last_date,'YYYY-MM-DD') as last_date from public.gacha_login where user_id=$1`, [u.id]))[0];
     const streak = l && l.last_date >= addDays(today, -1) ? l.streak : 0;
     // 持っていないパーツが残っていても、見た目には出さない
-    out.push({ userId: u.id, nickname: u.nickname, avatarName: a.name, streak, isMe: u.id === userId, layers: layerList(a.equipment, (id) => parts.get(id)) });
+    const me = u.id === userId;
+    out.push({
+      userId: u.id, nickname: u.nickname, avatarName: a.name, streak, isMe: me, layers: layerList(a.equipment, (id) => parts.get(id)),
+      ...(me ? { motion: motionTier(streak), rescue: await rescueStatus({ query }, u.id, now) } : {}),
+    });
   }
   return { avatars: out };
 }

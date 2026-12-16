@@ -228,3 +228,9 @@ export const gachaEventClaimHandler = api<IdCtx>(async (req, ctx) => {
   const s = await requireSession(req, { write: true });
   return json(await ad.claimEvent(s.user.id, (await ctx.params).id));
 });
+
+export const gachaRescueHandler = api(async (req) => {
+  const s = await requireSession(req, { write: true });
+  const b = await readJson(req, z.object({ strokes: z.number().int().min(1).max(100) }));
+  return json(await g.addRescueStrokes(s.user.id, b.strokes));
+});
