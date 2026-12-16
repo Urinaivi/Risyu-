@@ -1,7 +1,6 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
-import { Card, Modal } from "@/components/ui";
+import { useEffect, useState } from "react";
+import { Modal } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
 
 export type LoginResult = { granted: boolean; streak: number; best: number; tickets: number; bonus: number; milestone: number; balance: number };
@@ -29,24 +28,5 @@ export function LoginBonus({ onDone }: { onDone?: () => void }) {
         </div>
       )}
     </Modal>
-  );
-}
-
-/** ホームのガチャのカード：チケットと連続ログイン日数。ログインボーナスの受け取りもここで行う */
-export function GachaHomeCard() {
-  const [d, setD] = useState<{ tickets: number; streak: number; quests: { claimed: boolean; done: boolean }[] } | null>(null);
-  const load = useCallback(() => { callApi<NonNullable<typeof d>>("GET", "/api/gacha/home").then((x) => { if (x.ok) setD(x.data); }); }, []);
-  const ready = d ? d.quests.filter((q) => q.done && !q.claimed).length : 0;
-  return (
-    <>
-      <LoginBonus onDone={load} />
-      {d && (
-        <Card title="ガチャ">
-          <p className="mb-1 text-lg font-semibold">🎟️ {d.tickets.toLocaleString("ja-JP")} チケット</p>
-          <p className="mb-2 text-sm text-muted">{d.streak > 0 ? `🔥 ${d.streak}日連続ログイン中！` : "今日からスタート！"}{ready > 0 ? `　受け取れるクエスト ${ready}件` : ""}</p>
-          <Link href="/gacha" className="text-sm text-accent-strong underline">ガチャへ</Link>
-        </Card>
-      )}
-    </>
   );
 }

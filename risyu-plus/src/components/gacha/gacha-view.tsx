@@ -2,7 +2,10 @@
 import { useCallback, useRef, useState } from "react";
 import { Button, Card, ErrorText, Modal } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
+import { renderResultImage } from "@/lib/gacha/result-image";
+import { GACHA_LINKS } from "./avatar-stack";
 import { LoginBonus } from "./login-bonus";
+import Link from "next/link";
 
 type Theme = { id: string; name: string; description: string | null; kind: "event" | "permanent"; imagePath: string | null; endsAt: string | null; open: boolean; ended: boolean; owned: number; total: number };
 type Quest = { id: "points" | "draw" | "write"; label: string; done: boolean; claimed: boolean };
@@ -65,6 +68,13 @@ export function GachaView() {
       return;
     }
     requestId.current = null;
+    // 結果の画像を作って、アルバムに自動で保存する（失敗しても、ガチャの結果には影響しない）
+    void (async () => {
+      try {
+        const img = await renderResultImage(ask.theme.name, r.data.pulls);
+        await callApi("POST", "/api/gacha/albums", { ...img, meta: { themeName: ask.theme.name, count: r.data.count, at: new Date().toISOString() } });
+      } catch { /* アルバムに保存できなくても続ける */ }
+    })();
     setAsk(null); setStep(0); setAll(false); setResult(r.data);
     void load();
   }
@@ -104,6 +114,12 @@ export function GachaView() {
           <div className="mt-1 h-2 overflow-hidden rounded-full bg-accent-soft"><div className="h-full rounded-full bg-accent" style={{ width: `${data.pity}%` }} /></div>
         </div>
       </Card>
+
+      <nav aria-label="ガチャのメニュー" className="grid grid-cols-4 gap-2">
+        {GACHA_LINKS.map((l) => (
+          <Link key={l.href} href={l.href} className="flex min-h-11 items-center justify-center rounded-full bg-accent-soft text-xs font-bold text-primary">{l.label}</Link>
+        ))}
+      </nav>
 
       <Card title="今日のクエスト">
         <ul className="flex flex-col gap-2">

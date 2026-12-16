@@ -265,6 +265,7 @@ export async function draw(userId: string, themeId: string, count: number, reque
       await tx.query(
         `insert into public.gacha_draw_history (user_id, theme_id, part_id, rarity, guarantee, ssr_kind) values ($1,$2,$3,$4,$5,$6)`,
         [userId, themeId, part.id, part.rarity, p.guarantee, p.ssrKind]);
+      if (part.rarity === "SECRET") await tx.query(`insert into public.gacha_secret_notices (user_id, part_id, created_at) values ($1,$2,$3)`, [userId, part.id, now]);
       pulls.push({ partId: part.id, name: part.name, category: part.category, rarity: part.rarity, imagePath: part.image_path, themeId, isNew, guarantee: p.guarantee, refund: r });
     }
     // 消費 → ダブり返還 の順に履歴へ（残高は1行ごとに確定）

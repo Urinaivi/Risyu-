@@ -118,6 +118,18 @@ export async function bootstrap(): Promise<Harness> {
     if (path === "/api/recovery-key/rotate") return auth.recoveryRotateHandler;
     if (/^\/api\/users\/[^/]+\/avatar$/.test(path)) return meApi.avatarHandler(path.split("/")[3]);
     if (path === "/api/backup/export") return backupApi.backupExportHandler;
+    if (path === "/api/gacha/avatars") return gacha.gachaAvatarsHandler;
+    if (path === "/api/gacha/dress") return gacha.gachaDressHandler;
+    if (path === "/api/gacha/avatar") return gacha.gachaAvatarSaveHandler;
+    if (path === "/api/gacha/outfits") return gacha.gachaOutfitCreateHandler;
+    if (path === "/api/gacha/outfits/reorder") return gacha.gachaOutfitReorderHandler;
+    if (/^\/api\/gacha\/outfits\/[^/]+$/.test(path)) return method === "PATCH" ? gacha.gachaOutfitPatchHandler : gacha.gachaOutfitDeleteHandler;
+    if (path === "/api/gacha/dex") return gacha.gachaDexHandler;
+    if (path === "/api/gacha/albums") return method === "GET" ? gacha.gachaAlbumListHandler : gacha.gachaAlbumCreateHandler;
+    if (/^\/api\/gacha\/albums\/[^/]+$/.test(path)) return method === "GET" ? gacha.gachaAlbumGetHandler : gacha.gachaAlbumDeleteHandler;
+    if (path === "/api/gacha/exchange") return method === "GET" ? gacha.gachaExchangeListHandler : gacha.gachaExchangeCreateHandler;
+    const gx = path.match(/^\/api\/gacha\/exchange\/[^/]+\/(accept|decline|cancel)$/);
+    if (gx) return gacha.gachaExchangeActionHandler(gx[1] as "accept");
     if (path === "/api/gacha/home") return gacha.gachaHomeHandler;
     if (path === "/api/gacha/login") return gacha.gachaLoginHandler;
     if (path === "/api/gacha/draw") return gacha.gachaDrawHandler;
@@ -139,7 +151,7 @@ export async function bootstrap(): Promise<Harness> {
     throw new Error("unknown route " + path);
   };
   const call: Harness["call"] = async (u, method, path, body, opts = {}) => {
-    const id = (path.match(/\/(?:debts|payments|offsets|memos|periods|spotting|wishes|letters|tickets|requests|notices|catalog|proposals|gas-routes|wish-images)\/([^/?]+)/) ?? [])[1];
+    const id = (path.match(/\/(?:debts|payments|offsets|memos|periods|spotting|wishes|letters|tickets|requests|notices|catalog|proposals|gas-routes|wish-images|outfits|albums|exchange)\/([^/?]+)/) ?? [])[1];
     const res = await route(method, path.split("?")[0])(mkReq(method, path, u, body, opts), id ? { params: Promise.resolve({ id }) } : undefined);
     const raw = Buffer.from(await res.arrayBuffer());
     let parsed: any = null;

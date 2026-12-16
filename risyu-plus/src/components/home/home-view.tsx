@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { GachaHomeCard } from "@/components/gacha/login-bonus";
+import { GachaHomeCard } from "@/components/gacha/home-avatars";
 import { Avatar, Who, usePeople } from "@/components/people";
 import { Card, ErrorText } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
