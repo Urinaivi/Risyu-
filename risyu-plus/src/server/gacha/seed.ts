@@ -2,7 +2,6 @@ import type { Category, Rarity } from "../../lib/gacha/engine";
 
 // 最初に1回だけ入れる初期データ（仮のイラスト）。本物の素材は、管理画面（あとのバッチ）で差し替える。
 export const SEED_THEMES = [
-  { id: "strawberry", name: "いちごスイーツ", description: "ふわふわ甘いいちごのコーデ", kind: "event", starts: "2026-11-20T00:00:00+09:00", ends: "2026-12-31T23:59:59+09:00", sort: 0 },
   { id: "winter", name: "冬のふわふわ", description: "あったかもこもこ冬支度", kind: "event", starts: "2026-12-01T00:00:00+09:00", ends: "2027-01-31T23:59:59+09:00", sort: 1 },
   { id: "fantasy", name: "ファンタジー", description: "魔法とお姫様の物語", kind: "permanent", starts: "2026-01-01T00:00:00+09:00", ends: null, sort: 2 },
   { id: "classical", name: "クラシカル", description: "上品でレトロなお出かけ服", kind: "permanent", starts: "2026-01-01T00:00:00+09:00", ends: null, sort: 3 },

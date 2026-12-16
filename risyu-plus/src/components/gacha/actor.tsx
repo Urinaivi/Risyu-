@@ -115,7 +115,8 @@ export function Actor({ layers, scale, label, actor, tier, shift = 0 }: {
         transition: walkMs ? `left ${walkMs}ms linear` : "transform .6s ease",
         transform: shift ? `translateX(${shift}%)` : undefined,
       }}>
-      <div className={cls} style={{ transform: face === -1 ? "scaleX(-1)" : undefined }}>
+      <span aria-hidden className="pointer-events-none absolute bottom-0 left-1/2 h-3 w-3/4 -translate-x-1/2 rounded-full bg-[#b07a9a]/25 blur-[2px]" />
+      <div className={`relative ${cls}`} style={{ transform: face === -1 ? "scaleX(-1)" : undefined }}>
         <AvatarStack layers={layers} scale={scale} label={label} />
       </div>
       {fx.map((f) => (

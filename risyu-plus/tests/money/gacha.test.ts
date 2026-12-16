@@ -165,6 +165,10 @@ describe("ログインボーナス", () => {
 describe("デイリークエスト", () => {
   it("クリアしていなければ受け取れず、クリア後に1回だけ。全部で追加ボーナス", async () => {
     await setWallet(h.partner.id, 0);
+    // 今日のクエストを、この3つに決めておく（ランダム選択は別のテストで確かめる）
+    await h.q(`delete from public.gacha_quest_days where day=$1`, [today]);
+    for (const [i, k] of ["points", "draw", "write"].entries())
+      await h.q(`insert into public.gacha_quest_days (day, quest_id, label, kind, reward, sort_order) values ($1,$2,$2,$2,30,$3)`, [today, k, i]);
     const claim = (q: string) => h.call(h.partner, "POST", "/api/gacha/quests/claim", { quest: q });
     expect((await claim("points")).status).toBe(409);
     await h.q(`insert into public.points_daily_clears (user_id, day, cleared, updated_by) values ($1,$2,true,$1) on conflict do nothing`, [h.partner.id, today]);

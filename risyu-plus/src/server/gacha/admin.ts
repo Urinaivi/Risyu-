@@ -4,7 +4,7 @@ import { RARITIES, ratesValid, type Rarity, type Rates } from "../../lib/gacha/e
 import { query, withTx, type Tx } from "../db";
 import { ApiError } from "../errors";
 import { ensureStarter } from "./avatar";
-import { getRates, getSettings, putSettings, type Settings } from "./service";
+import { QUEST_KINDS, ensureQuestDay, getRates, getSettings, putSettings, type QuestKind, type Settings } from "./service";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const nf = (what: string) => new ApiError("not_found", `${what}が見つかりません`);
@@ -47,7 +47,11 @@ export async function adminOverview() {
   const events = await query<{ id: string; name: string; on_date: string; days: number; tickets: number; recurring: boolean; target_user: string | null; enabled: boolean }>(
     `select id, name, to_char(on_date,'YYYY-MM-DD') as on_date, days, tickets, recurring, target_user, enabled from public.gacha_events order by on_date, created_at`);
   const users = await query<{ id: string; nickname: string }>(`select id, nickname from public.users order by role`);
+  await ensureQuestDay(jstToday());   // 最初の一覧を入れておく
+  const quests = await query<{ id: string; label: string; kind: string; reward: number | null; enabled: boolean }>(`select id, label, kind, reward, enabled from public.gacha_quest_defs order by sort_order, id`);
   return {
+    quests: quests.map((q) => ({ id: q.id, label: q.label, kind: q.kind, reward: q.reward, enabled: q.enabled })),
+    questKinds: QUEST_KINDS,
     themes: themes.map((t) => ({ id: t.id, name: t.name, description: t.description, kind: t.kind, imagePath: t.image_path, startsAt: t.starts_at.toISOString(), endsAt: t.ends_at?.toISOString() ?? null, sortOrder: t.sort_order, published: t.published })),
     parts: parts.map((p) => ({ id: p.id, themeId: p.theme_id, name: p.name, description: p.description, category: p.category, rarity: p.rarity, imagePath: p.image_path, inPool: p.in_pool, owned: p.owned })),
     rates: await getRates(),
@@ -196,4 +200,21 @@ export async function claimEvent(userId: string, id: string, now = new Date()): 
     await tx.query(`update public.gacha_wallets set tickets=$2, updated_at=now() where user_id=$1`, [userId, bal]);
     return { tickets: ev.tickets, balance: bal };
   });
+}
+
+// ---------- クエストの一覧（管理） ----------
+export type QuestInput = { label: string; kind: QuestKind; reward?: number | null; enabled?: boolean };
+export async function createQuestDef(i: QuestInput): Promise<string> {
+  const id = `q-${randomBytes(5).toString("hex")}`;
+  const n = (await query<{ n: number }>(`select coalesce(max(sort_order),0)::int + 1 as n from public.gacha_quest_defs`))[0].n;
+  await query(`insert into public.gacha_quest_defs (id,label,kind,reward,enabled,sort_order) values ($1,$2,$3,$4,$5,$6)`, [id, i.label.trim(), i.kind, i.reward ?? null, i.enabled ?? true, n]);
+  return id;
+}
+export async function updateQuestDef(id: string, i: QuestInput) {
+  const r = await query(`update public.gacha_quest_defs set label=$2, kind=$3, reward=$4, enabled=$5 where id=$1 returning id`, [id, i.label.trim(), i.kind, i.reward ?? null, i.enabled ?? true]);
+  if (r.length === 0) throw nf("クエスト");
+}
+export async function deleteQuestDef(id: string) {
+  const r = await query(`delete from public.gacha_quest_defs where id=$1 returning id`, [id]);
+  if (r.length === 0) throw nf("クエスト");
 }

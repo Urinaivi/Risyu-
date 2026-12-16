@@ -42,7 +42,7 @@ export const gachaLedgerHandler = api(async (req) => {
 
 export const gachaQuestClaimHandler = api(async (req) => {
   const s = await requireSession(req, { write: true });
-  const b = await readJson(req, z.object({ quest: z.enum(["points", "draw", "write"]) }));
+  const b = await readJson(req, z.object({ quest: z.string().min(1).max(40) }));
   return json(await g.claimQuest(s.user.id, b.quest));
 });
 
@@ -235,6 +235,18 @@ export const gachaImageGetHandler = api<IdCtx>(async (req, ctx) => {
   const a = await ad.loadImage((await ctx.params).id);
   return new Response(Buffer.from(a.data, "base64"), { headers: { "Content-Type": a.mime, "Cache-Control": "private, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff" } });
 });
+const QuestBody = z.object({ label: z.string().trim().min(1).max(60), kind: z.enum(["points", "draw", "write", "money"]), reward: z.number().int().min(0).max(100000).nullable().optional(), enabled: z.boolean().optional() });
+export const gachaAdminQuestCreateHandler = api(async (req) => {
+  await requireSession(req, { write: true, admin: true });
+  return json({ id: await ad.createQuestDef(await readJson(req, QuestBody)) }, 201);
+});
+export const gachaAdminQuestHandler = (method: "PATCH" | "DELETE") => api<IdCtx>(async (req, ctx) => {
+  await requireSession(req, { write: true, admin: true });
+  const id = (await ctx.params).id;
+  if (method === "PATCH") await ad.updateQuestDef(id, await readJson(req, QuestBody)); else await ad.deleteQuestDef(id);
+  return json({ ok: true });
+});
+
 export const gachaEventClaimHandler = api<IdCtx>(async (req, ctx) => {
   const s = await requireSession(req, { write: true });
   return json(await ad.claimEvent(s.user.id, (await ctx.params).id));

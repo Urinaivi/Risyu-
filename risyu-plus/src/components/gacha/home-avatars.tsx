@@ -1,22 +1,33 @@
 "use client";
+/* eslint-disable @next/next/no-img-element */
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { callApi } from "@/lib/api-client";
 import { LoginBonus } from "./login-bonus";
-import { Card } from "@/components/ui";
 import { Actor, useActor, type Cue } from "./actor";
 import { RescueBanner, useAvatars, useRescue } from "./avatar-data";
 import { canRoam, nextDelayMs } from "@/lib/gacha/behavior";
 
-type Home = { tickets: number; streak: number; quests: { claimed: boolean; done: boolean }[] };
+type Home = { tickets: number; streak: number; isAdmin?: boolean; quests: { claimed: boolean; done: boolean }[] };
+
+/** チケットの表示（ガチャ画面のプロトタイプと同じ、角の丸い札） */
+export function TicketPill({ n }: { n: number }) {
+  return (
+    <div className="flex items-center gap-2 rounded-full border-2 border-[#f4a9c6] bg-white px-4 py-1.5 shadow-[0_3px_0_#f4a9c6]">
+      <img src="/gacha/ui/ticket.png" alt="" width={32} height={17} className="h-[17px] w-8 object-contain" />
+      <span className="text-lg font-extrabold text-[#c4467a]">{n.toLocaleString("ja-JP")}</span>
+      <span className="text-[10px] font-bold text-[#c4467a]">チケット</span>
+    </div>
+  );
+}
 
 /** 二人の舞台：自分のアバターは自分の動きの段階で、相手のアバターは「見ている人の段階」で動く（相手の連続日数は、動きから分からない） */
-function Stage({ me, partner, tier, onStrokes }: { me: string[]; partner: string[] | null; tier: number; onStrokes: (n: number) => void }) {
+export function Stage({ me, partner, tier, scale, onStrokes }: { me: string[]; partner: string[] | null; tier: number; scale: number; onStrokes: (n: number) => void }) {
   const roam = canRoam(tier);
   const [cueMe, setCueMe] = useState<Cue>();
   const [cueP, setCueP] = useState<Cue>();
-  const a = useActor({ tier, screen: "home", startX: 0.25, roam, cue: cueMe, onStrokes });
-  const b = useActor({ tier, screen: "home", startX: 0.75, roam, cue: cueP });
+  const a = useActor({ tier, screen: "home", startX: 0.28, roam, cue: cueMe, onStrokes });
+  const b = useActor({ tier, screen: "home", startX: 0.72, roam, cue: cueP });
   // 二人のやりとり：手を振る・見つめあう・寄りそう（その場）。段階が高いと、近づく・追いかける・いっしょに遊ぶ
   useEffect(() => {
     if (tier < 2 || !partner) return;
@@ -42,15 +53,20 @@ function Stage({ me, partner, tier, onStrokes }: { me: string[]; partner: string
     return () => clearTimeout(t);
   }, [tier, roam, partner]);
   return (
-    <div className="relative mx-auto mb-1 w-full" style={{ height: 96 * 1.5 + 8 }}>
-      <Actor layers={me} scale={1.5} label="あなたのアバター" actor={a} tier={tier} />
-      {partner && <Actor layers={partner} scale={1.5} label="相手のアバター" actor={b} tier={tier} />}
+    <div className="relative overflow-hidden rounded-[1.75rem] border-[3px] border-[#f4a9c6] bg-gradient-to-b from-white via-[#fff4f9] to-[#ffe6f1] shadow-[0_4px_0_#f4a9c6]">
+      <div className="relative mx-auto w-full" style={{ height: 96 * scale + 34 }}>
+        <span aria-hidden className="pointer-events-none absolute inset-x-[-10%] bottom-0 h-16 rounded-[50%] bg-white/90" />
+        <div className="absolute inset-x-3 bottom-5 top-4">
+          <Actor layers={me} scale={scale} label="あなたのアバター" actor={a} tier={tier} />
+          {partner && <Actor layers={partner} scale={scale} label="相手のアバター" actor={b} tier={tier} />}
+        </div>
+      </div>
     </div>
   );
 }
 
-/** ホームのガチャのカード：二人のアバター・連続ログイン・チケット・お知らせ。ログインボーナスの受け取りもここで行う */
-export function GachaHomeCard() {
+/** 画面で使う、ガチャの共通の読み込み（アバター・チケット・救済・お知らせ） */
+export function useGachaRoom() {
   const { data, load: loadAvatars } = useAvatars(20_000);   // 相手の着せ替えは、20秒ごとに反映
   const [home, setHome] = useState<Home | null>(null);
   const loadHome = useCallback(async () => {
@@ -58,37 +74,116 @@ export function GachaHomeCard() {
     if (h.ok) setHome(h.data);
   }, []);
   const load = useCallback(async () => { await Promise.all([loadAvatars(), loadHome()]); }, [loadAvatars, loadHome]);
-  const meA = data?.avatars.find((x) => x.isMe);
-  const pA = data?.avatars.find((x) => !x.isMe);
-  const tier = meA?.motion ?? 0;
-  const { rescue, restored, report } = useRescue(meA?.rescue, load);
+  const me = data?.avatars.find((x) => x.isMe);
+  const partner = data?.avatars.find((x) => !x.isMe);
+  const { rescue, restored, report } = useRescue(me?.rescue, load);
+  return { data, home, me, partner, load, rescue, restored, report };
+}
+
+function Notices({ data }: { data: NonNullable<ReturnType<typeof useGachaRoom>["data"]> }) {
+  return (
+    <>
+      {data.secrets.map((s) => (
+        <p key={s.at + s.nickname} className="rounded-2xl bg-accent-soft px-3 py-2 text-sm font-bold">✨ {s.nickname}さんが SECRET「{s.partName}」をゲット！</p>
+      ))}
+      {data.incomingExchanges > 0 && (
+        <Link href="/gacha/exchange" className="block rounded-2xl bg-accent-soft px-3 py-2 text-sm font-bold">🎁 アイテム交換のお願いが {data.incomingExchanges}件 届いています</Link>
+      )}
+    </>
+  );
+}
+
+/** ホームの一番上：ガチャの舞台。二人のアバター・名前・連続ログイン・チケット。ログインボーナスの受け取りもここで行う */
+export function GachaHomeCard() {
+  const r = useGachaRoom();
+  const { data, home, me, partner, load } = r;
+  const tier = me?.motion ?? 0;
   const ready = home ? home.quests.filter((q) => q.done && !q.claimed).length : 0;
   return (
     <>
       <LoginBonus onDone={load} />
-      {data && home && meA && (
-        <Card title="ガチャ">
-          <RescueBanner rescue={rescue} restored={restored} />
-          <Stage me={meA.layers} partner={pA?.layers ?? null} tier={tier} onStrokes={(n) => void report(n)} />
-          <div className="mb-3 flex justify-around">
-            {[meA, pA].filter((a): a is NonNullable<typeof a> => !!a).map((a) => (
-              <div key={a.userId} className="flex flex-col items-center gap-0.5 text-center">
+      {data && home && me && (
+        <section aria-label="ガチャ" className="flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <img src="/gacha/ui/logo-wide.png" alt="Risyu+ ガチャ" className="h-14 w-auto object-contain" />
+            <TicketPill n={home.tickets} />
+          </div>
+          <RescueBanner rescue={r.rescue} restored={r.restored} />
+          <Stage me={me.layers} partner={partner?.layers ?? null} tier={tier} scale={1.5} onStrokes={(n) => void r.report(n)} />
+          <div className="flex justify-around text-center">
+            {[me, partner].filter((a): a is NonNullable<typeof a> => !!a).map((a) => (
+              <div key={a.userId}>
                 <p className="text-sm font-bold">{a.avatarName ?? a.nickname}</p>
                 <p className="text-xs text-muted">{a.streak > 0 ? `🔥 ${a.streak}日連続` : "—"}</p>
               </div>
             ))}
           </div>
-          {data.secrets.map((s) => (
-            <p key={s.at + s.nickname} className="mb-2 rounded-2xl bg-accent-soft px-3 py-2 text-sm font-bold">✨ {s.nickname}さんが SECRET「{s.partName}」をゲット！</p>
-          ))}
-          {data.incomingExchanges > 0 && (
-            <Link href="/gacha/exchange" className="mb-2 block rounded-2xl bg-accent-soft px-3 py-2 text-sm font-bold">🎁 パーツ交換のお願いが {data.incomingExchanges}件 届いています</Link>
-          )}
-          <p className="mb-1 text-lg font-semibold">🎟️ {home.tickets.toLocaleString("ja-JP")} チケット</p>
-          {ready > 0 && <p className="mb-1 text-sm text-muted">受け取れるクエスト {ready}件</p>}
-          <Link href="/gacha" className="text-sm text-accent-strong underline">ガチャへ</Link>
-        </Card>
+          <Notices data={data} />
+          <div className="flex items-center justify-between">
+            {ready > 0 ? <p className="text-sm text-muted">受け取れるクエスト {ready}件</p> : <span />}
+            <Link href="/gacha" className="text-sm font-bold text-accent-strong underline">ガチャへ</Link>
+          </div>
+        </section>
       )}
     </>
+  );
+}
+
+const MENU = [
+  { href: "/gacha/draw", label: "ガチャ", icon: "gachapon" },
+  { href: "/gacha/dress", label: "お着換え", icon: "dress" },
+  { href: "/gacha/dex", label: "図鑑", icon: "book" },
+  { href: "/gacha/album", label: "アルバム", icon: "photo" },
+  { href: "/gacha/exchange", label: "交換", icon: "gift" },
+  { href: "/gacha/draw#quests", label: "クエスト", icon: "clear" },
+] as const;
+
+/** ガチャのトップ（プロトタイプの画面）：ロゴ・チケット・二人の舞台・メニュー */
+export function GachaRoom() {
+  const r = useGachaRoom();
+  const { data, home, me, partner, load } = r;
+  const tier = me?.motion ?? 0;
+  return (
+    <div className="flex flex-col gap-4">
+      <LoginBonus onDone={load} />
+      <div className="flex items-center justify-between gap-2">
+        <img src="/gacha/ui/logo-wide.png" alt="Risyu+ ガチャ" className="h-16 w-auto object-contain" />
+        {home && <TicketPill n={home.tickets} />}
+      </div>
+      {data && me ? (
+        <>
+          <RescueBanner rescue={r.rescue} restored={r.restored} />
+          <Stage me={me.layers} partner={partner?.layers ?? null} tier={tier} scale={2} onStrokes={(n) => void r.report(n)} />
+          <div className="flex justify-around text-center">
+            {[me, partner].filter((a): a is NonNullable<typeof a> => !!a).map((a) => (
+              <div key={a.userId}>
+                <p className="text-sm font-bold">{a.avatarName ?? a.nickname}</p>
+                <p className="text-xs text-muted">{a.streak > 0 ? `🔥 ${a.streak}日連続` : "—"}</p>
+              </div>
+            ))}
+          </div>
+          <Notices data={data} />
+        </>
+      ) : <div className="h-64 rounded-[1.75rem] border-[3px] border-[#f4a9c6] bg-white/70" aria-busy />}
+      <div>
+        <p className="text-[10px] font-bold tracking-widest text-[#c4467a]">ROOM MENU</p>
+        <h2 className="mb-2 text-lg font-extrabold text-[#6b3a56]">メニュー</h2>
+        <div className="grid grid-cols-2 gap-3">
+          {MENU.map((m) => (
+            <Link key={m.href} href={m.href} className="flex items-center gap-3 rounded-2xl border-2 border-[#f4a9c6] bg-white p-3 shadow-[0_3px_0_#f4a9c6] active:translate-y-px">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#f3ecfb]"><img src={`/gacha/ui/${m.icon}.png`} alt="" className="h-8 w-8 object-contain" /></span>
+              <span className="text-sm font-extrabold text-[#6b3a56]">{m.label}</span>
+              {m.label === "クエスト" && home && home.quests.some((q) => q.done && !q.claimed) && <span aria-label="受け取れます" className="ml-auto h-2.5 w-2.5 rounded-full bg-[#ec4899]" />}
+            </Link>
+          ))}
+          {home?.isAdmin && (
+            <Link href="/gacha/admin" className="col-span-2 flex items-center gap-3 rounded-2xl border-2 border-[#c9b4ea] bg-white p-3 shadow-[0_3px_0_#c9b4ea]">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#f3ecfb]"><img src="/gacha/ui/wand.png" alt="" className="h-8 w-8 object-contain" /></span>
+              <span className="text-sm font-extrabold text-[#6b3a56]">管理者メニュー</span>
+            </Link>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }

@@ -59,6 +59,8 @@ export function HomeView() {
     <div className="flex flex-col gap-4">
       <h1 className="flex items-center gap-2 text-xl font-bold text-primary"><Avatar person={me} size="md" />ようこそ、{data.me.nickname}さん</h1>
 
+      <GachaHomeCard />
+
       {data.points.requests > 0 && (
         <Link href="/points" className="block rounded-2xl border border-accent bg-accent-soft p-4 text-sm font-medium">
           🎁 ご褒美券の使用申請が {data.points.requests} 件届いています。開いて確認する →
@@ -122,8 +124,6 @@ export function HomeView() {
         )}
         <Link href="/points" className="text-sm text-accent-strong underline">ポイカツへ</Link>
       </Card>
-
-      <GachaHomeCard />
 
       <Card title="生理の予定">
         {c.inProgressSince && <p className="mb-2 text-sm font-medium">{md(c.inProgressSince)}から生理の記録が続いています。</p>}

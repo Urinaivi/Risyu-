@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { addDays, jstToday } from "../../lib/date";
 import {
   DEFAULT_RATES, PITY_LIMIT, PRICE_SINGLE, PRICE_TEN, RARITIES, drawMany, ratesValid, secureRng,
@@ -140,48 +141,90 @@ export async function claimLogin(userId: string, now = new Date()): Promise<Logi
 }
 
 // ---------- デイリークエスト ----------
-export type QuestId = "points" | "draw" | "write";
-export const QUESTS: { id: QuestId; label: string }[] = [
-  { id: "points", label: "今日のポイカツをクリアする" },
-  { id: "draw", label: "ガチャを1回以上引く" },
-  { id: "write", label: "お手紙かメモを1件書く" },
+// 管理画面の一覧（gacha_quest_defs）から、毎日3個をランダムに選ぶ。選んだ内容はその日のぶんとして記録する。
+export type QuestKind = "points" | "draw" | "write" | "money";
+export const QUEST_KINDS: { kind: QuestKind; label: string }[] = [
+  { kind: "points", label: "今日のポイカツをクリアする" },
+  { kind: "draw", label: "ガチャを1回以上引く" },
+  { kind: "write", label: "お手紙かメモを1件書く" },
+  { kind: "money", label: "お金の支払いを1件記録する" },
+];
+export const QUESTS_PER_DAY = 3;
+const DEFAULT_QUEST_DEFS: { id: string; label: string; kind: QuestKind }[] = [
+  { id: "points", label: "今日のポイカツをクリアする", kind: "points" },
+  { id: "draw", label: "ガチャを1回以上引く", kind: "draw" },
+  { id: "write", label: "お手紙かメモを1件書く", kind: "write" },
+  { id: "money", label: "お金の支払いを1件記録する", kind: "money" },
 ];
 const DAY_JST = (col: string) => `(${col} at time zone 'Asia/Tokyo')::date`;
 
-async function questDone(q: Pick<Tx, "query">, userId: string, quest: QuestId, today: string): Promise<boolean> {
-  if (quest === "points")
+async function questDone(q: Pick<Tx, "query">, userId: string, kind: QuestKind, today: string): Promise<boolean> {
+  if (kind === "points")
     return (await q.query(`select 1 from public.points_daily_clears where user_id=$1 and day=$2 and cleared`, [userId, today])).length > 0;
-  if (quest === "draw")
+  if (kind === "draw")
     return (await q.query(`select 1 from public.gacha_draw_requests where user_id=$1 and ${DAY_JST("created_at")}=$2 limit 1`, [userId, today])).length > 0;
+  if (kind === "money")
+    return (await q.query(`select 1 from public.payments where created_by=$1 and ${DAY_JST("created_at")}=$2 limit 1`, [userId, today])).length > 0;
   return (
     (await q.query(`select 1 from public.letters where sender_id=$1 and ${DAY_JST("created_at")}=$2 limit 1`, [userId, today])).length > 0 ||
     (await q.query(`select 1 from public.calendar_memos where created_by=$1 and ${DAY_JST("created_at")}=$2 limit 1`, [userId, today])).length > 0
   );
 }
 
-export type QuestStatus = { id: QuestId; label: string; done: boolean; claimed: boolean };
-export async function questStatus(q: Pick<Tx, "query">, userId: string, today: string): Promise<{ quests: QuestStatus[]; allClaimed: boolean; allBonusGranted: boolean }> {
-  const claims = await q.query<{ quest: QuestId }>(`select quest from public.gacha_quest_claims where user_id=$1 and day=$2`, [userId, today]);
-  const claimed = new Set(claims.map((c) => c.quest));
-  const quests: QuestStatus[] = [];
-  for (const d of QUESTS) quests.push({ ...d, done: claimed.has(d.id) || (await questDone(q, userId, d.id, today)), claimed: claimed.has(d.id) });
-  const bonus = await q.query(`select 1 from public.gacha_ledger where user_id=$1 and ref=$2`, [userId, `quest-all:${today}`]);
-  return { quests, allClaimed: quests.every((x) => x.claimed), allBonusGranted: bonus.length > 0 };
+/** その日のクエストを決める（まだなら、一覧から3個ランダムに選んで記録する。二人とも同じ内容） */
+export async function ensureQuestDay(day: string): Promise<void> {
+  if ((await query(`select 1 from public.gacha_quest_days where day=$1 limit 1`, [day])).length > 0) return;
+  await ensureSeed();
+  const st = await getSettings();
+  await withTx(async (tx) => {
+    await tx.query(`select pg_advisory_xact_lock(hashtextextended('gacha:quests', 0))`);
+    if ((await tx.query(`select 1 from public.gacha_quest_days where day=$1 limit 1`, [day])).length > 0) return;
+    const seeded = (await tx.query<{ s: boolean }>(`select quests_seeded as s from public.gacha_settings`))[0]?.s;
+    if (!seeded) {
+      for (const [i, d] of DEFAULT_QUEST_DEFS.entries())
+        await tx.query(`insert into public.gacha_quest_defs (id,label,kind,sort_order) values ($1,$2,$3,$4) on conflict do nothing`, [d.id, d.label, d.kind, i]);
+      await tx.query(`update public.gacha_settings set quests_seeded = true`);
+    }
+    const defs = await tx.query<{ id: string; label: string; kind: QuestKind; reward: number | null }>(`select id, label, kind, reward from public.gacha_quest_defs where enabled order by sort_order, id`);
+    // すでに受け取った分（一覧を入れ替える前に受け取った分）は、先に入れておく
+    const got = new Set((await tx.query<{ quest: string }>(`select distinct quest from public.gacha_quest_claims where day=$1`, [day])).map((r) => r.quest));
+    const pool = defs.filter((d) => !got.has(d.id));
+    const first = defs.filter((d) => got.has(d.id));
+    while (first.length < QUESTS_PER_DAY && pool.length > 0) first.push(pool.splice(randomInt(pool.length), 1)[0]);
+    for (const [i, d] of first.entries())
+      await tx.query(`insert into public.gacha_quest_days (day, quest_id, label, kind, reward, sort_order) values ($1,$2,$3,$4,$5,$6) on conflict do nothing`, [day, d.id, d.label, d.kind, d.reward ?? st.questReward, i]);
+  });
 }
 
-export async function claimQuest(userId: string, quest: QuestId, now = new Date()): Promise<{ reward: number; allBonus: number; balance: number }> {
+export type QuestStatus = { id: string; label: string; reward: number; done: boolean; claimed: boolean };
+export async function questStatus(q: Pick<Tx, "query">, userId: string, today: string): Promise<{ quests: QuestStatus[]; allClaimed: boolean; allBonusGranted: boolean }> {
+  await ensureQuestDay(today);
+  const days = await q.query<{ quest_id: string; label: string; kind: QuestKind; reward: number }>(`select quest_id, label, kind, reward from public.gacha_quest_days where day=$1 order by sort_order, quest_id`, [today]);
+  const claims = await q.query<{ quest: string }>(`select quest from public.gacha_quest_claims where user_id=$1 and day=$2`, [userId, today]);
+  const claimed = new Set(claims.map((c) => c.quest));
+  const quests: QuestStatus[] = [];
+  for (const d of days) quests.push({ id: d.quest_id, label: d.label, reward: d.reward, done: claimed.has(d.quest_id) || (await questDone(q, userId, d.kind, today)), claimed: claimed.has(d.quest_id) });
+  const bonus = await q.query(`select 1 from public.gacha_ledger where user_id=$1 and ref=$2`, [userId, `quest-all:${today}`]);
+  return { quests, allClaimed: quests.length > 0 && quests.every((x) => x.claimed), allBonusGranted: bonus.length > 0 };
+}
+
+export async function claimQuest(userId: string, quest: string, now = new Date()): Promise<{ reward: number; allBonus: number; balance: number }> {
   const st = await getSettings();
   const today = jstToday(now);
+  await ensureQuestDay(today);
   return withTx(async (tx) => {
     const w = await lockWallet(tx, userId);
-    if (!(await questDone(tx, userId, quest, today))) throw new ApiError("conflict", "まだクリアできていません");
+    const def = (await tx.query<{ kind: QuestKind; reward: number }>(`select kind, reward from public.gacha_quest_days where day=$1 and quest_id=$2`, [today, quest]))[0];
+    if (!def) throw new ApiError("not_found", "このクエストは、今日のクエストにありません");
+    if (!(await questDone(tx, userId, def.kind, today))) throw new ApiError("conflict", "まだクリアできていません");
     const ins = await tx.query(`insert into public.gacha_quest_claims (user_id, day, quest) values ($1,$2,$3) on conflict do nothing returning quest`, [userId, today, quest]);
     if (ins.length === 0) throw new ApiError("conflict", "今日はもう受け取っています");
-    await grant(tx, userId, w, st.questReward, "quest", `quest:${today}:${quest}`);
+    await grant(tx, userId, w, def.reward, "quest", `quest:${today}:${quest}`);
     let allBonus = 0;
-    const n = (await tx.query<{ n: number }>(`select count(*)::int as n from public.gacha_quest_claims where user_id=$1 and day=$2`, [userId, today]))[0].n;
-    if (n >= QUESTS.length && (await grant(tx, userId, w, st.questAllBonus, "quest_all", `quest-all:${today}`))) allBonus = st.questAllBonus;
-    return { reward: st.questReward, allBonus, balance: w.tickets };
+    const total = (await tx.query<{ n: number }>(`select count(*)::int as n from public.gacha_quest_days where day=$1`, [today]))[0].n;
+    const n = (await tx.query<{ n: number }>(`select count(*)::int as n from public.gacha_quest_claims c join public.gacha_quest_days d on d.day=c.day and d.quest_id=c.quest where c.user_id=$1 and c.day=$2`, [userId, today]))[0].n;
+    if (total > 0 && n >= total && (await grant(tx, userId, w, st.questAllBonus, "quest_all", `quest-all:${today}`))) allBonus = st.questAllBonus;
+    return { reward: def.reward, allBonus, balance: w.tickets };
   });
 }
 

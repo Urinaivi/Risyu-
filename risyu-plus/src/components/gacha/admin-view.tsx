@@ -11,7 +11,8 @@ type Theme = { id: string; name: string; description: string | null; kind: "even
 type Part = { id: string; themeId: string; name: string; description: string | null; category: Category; rarity: Rarity; imagePath: string | null; inPool: boolean; owned: number };
 type Settings = { loginBase: number; loginStep: number; loginStepMax: number; milestones: Record<string, number>; questReward: number; questAllBonus: number };
 type Ev = { id: string; name: string; onDate: string; days: number; tickets: number; recurring: boolean; targetUser: string | null; enabled: boolean };
-type Overview = { themes: Theme[]; parts: Part[]; rates: Rates; settings: Settings; events: Ev[]; users: { id: string; nickname: string }[] };
+type QuestDef = { id: string; label: string; kind: string; reward: number | null; enabled: boolean };
+type Overview = { themes: Theme[]; parts: Part[]; rates: Rates; settings: Settings; events: Ev[]; quests: QuestDef[]; questKinds: { kind: string; label: string }[]; users: { id: string; nickname: string }[] };
 const TABS = ["テーマ", "パーツ", "確率", "ボーナス", "イベント"] as const;
 
 const toLocal = (iso: string | null) => (iso ? new Date(iso).toLocaleString("sv-SE", { timeZone: "Asia/Tokyo" }).replace(" ", "T").slice(0, 16) : "");
@@ -261,13 +262,71 @@ function BonusTab({ d, reload }: TabProps) {
         </ul>
         <button type="button" className="mt-2 text-sm underline" onClick={() => setMs([...ms, { day: "", t: "" }])}>＋ 節目を足す</button>
       </Card>
-      <Card title="デイリークエスト">
-        <div className="flex flex-col gap-3">{row("1つ達成ごとの枚数", "questReward")}{row("3つ全部のボーナス", "questAllBonus")}</div>
+      <Card title="デイリークエスト（枚数）">
+        <div className="flex flex-col gap-3">{row("1つ達成ごとの枚数", "questReward", "クエストごとの枚数を空にしたときに使います")}{row("全部達成のボーナス", "questAllBonus")}</div>
       </Card>
+      <QuestList d={d} reload={reload} />
       <ErrorText message={err} />
       {msg && <p role="status" className="text-sm text-accent-strong">{msg}</p>}
       <Button onClick={save}>保存</Button>
     </>
+  );
+}
+
+/** クエストの一覧：ここから、毎日3個がランダムに選ばれる（有効なものだけ）。今日すでに選ばれた分は、直しても変わらない */
+function QuestList({ d, reload }: TabProps) {
+  const [rows, setRows] = useState(d.quests.map((q) => ({ ...q, rewardText: q.reward === null ? "" : String(q.reward) })));
+  const [err, setErr] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const body = (q: { label: string; kind: string; rewardText: string; enabled: boolean }) => ({ label: q.label, kind: q.kind, reward: q.rewardText.trim() === "" ? null : num(q.rewardText), enabled: q.enabled });
+  async function save(i: number) {
+    const q = rows[i]; setErr(null); setMsg(null);
+    if (!q.label.trim()) { setErr("クエストの内容を入力してください"); return; }
+    if (q.rewardText.trim() !== "" && !Number.isInteger(num(q.rewardText))) { setErr("枚数は数字で入力してください"); return; }
+    setBusy(true);
+    const r = await callApi("PATCH", `/api/gacha/admin/quests/${q.id}`, body(q));
+    setBusy(false);
+    if (r.ok) { setMsg("保存しました（今日すでに選ばれた分は、明日から変わります）"); reload(); } else setErr(r.message);
+  }
+  async function remove(i: number) {
+    setErr(null); setMsg(null); setBusy(true);
+    const r = await callApi("DELETE", `/api/gacha/admin/quests/${rows[i].id}`, undefined);
+    setBusy(false);
+    if (r.ok) { setRows(rows.filter((_, j) => j !== i)); reload(); } else setErr(r.message);
+  }
+  async function add() {
+    setErr(null); setMsg(null); setBusy(true);
+    const r = await callApi<{ id: string }>("POST", "/api/gacha/admin/quests", { label: "新しいクエスト", kind: d.questKinds[0].kind, reward: null, enabled: false });
+    setBusy(false);
+    if (r.ok) { reload(); setRows([...rows, { id: r.data.id, label: "新しいクエスト", kind: d.questKinds[0].kind, reward: null, enabled: false, rewardText: "" }]); } else setErr(r.message);
+  }
+  const set = (i: number, patch: Partial<(typeof rows)[number]>) => setRows(rows.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  return (
+    <Card title="クエストの一覧（毎日3個がランダムに選ばれます）">
+      <p className="mb-2 text-xs text-muted">「有効」になっているものから、毎日3個が選ばれます（二人とも同じ内容）。条件は、アプリが自動で確かめられるものから選びます。</p>
+      <ul className="flex flex-col gap-3">
+        {rows.map((q, i) => (
+          <li key={q.id} className="flex flex-col gap-2 rounded-2xl border border-border p-3">
+            <input aria-label="クエストの内容" className={inputClass} maxLength={60} value={q.label} onChange={(e) => set(i, { label: e.target.value })} />
+            <select aria-label="達成の条件" className={inputClass} value={q.kind} onChange={(e) => set(i, { kind: e.target.value })}>
+              {d.questKinds.map((k) => <option key={k.kind} value={k.kind}>条件：{k.label}</option>)}
+            </select>
+            <div className="flex items-center gap-2">
+              <input inputMode="numeric" aria-label="このクエストの枚数" placeholder="枚数（空なら共通）" className={inputClass} value={q.rewardText} onChange={(e) => set(i, { rewardText: e.target.value })} />
+              <label className="flex shrink-0 items-center gap-1 text-sm"><input type="checkbox" checked={q.enabled} onChange={(e) => set(i, { enabled: e.target.checked })} />有効</label>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="ghost" busy={busy} onClick={() => save(i)}>保存</Button>
+              <ConfirmButton label="削除" message="このクエストを一覧から消します。" confirmLabel="本当に削除" onConfirm={() => remove(i)} />
+            </div>
+          </li>
+        ))}
+      </ul>
+      <ErrorText message={err} />
+      {msg && <p role="status" className="mt-2 text-sm text-accent-strong">{msg}</p>}
+      <button type="button" className="mt-2 text-sm underline" onClick={add}>＋ クエストを足す</button>
+    </Card>
   );
 }
 

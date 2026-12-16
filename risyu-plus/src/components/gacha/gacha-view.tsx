@@ -4,12 +4,11 @@ import { useCallback, useRef, useState } from "react";
 import { Button, Card, ErrorText, Modal } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
 import { renderResultImage } from "@/lib/gacha/result-image";
-import { GACHA_LINKS } from "./avatar-stack";
 import { LoginBonus } from "./login-bonus";
 import Link from "next/link";
 
 type Theme = { id: string; name: string; description: string | null; kind: "event" | "permanent"; imagePath: string | null; endsAt: string | null; open: boolean; ended: boolean; owned: number; total: number };
-type Quest = { id: "points" | "draw" | "write"; label: string; done: boolean; claimed: boolean };
+type Quest = { reward: number; id: string; label: string; done: boolean; claimed: boolean };
 type HomeData = { isAdmin: boolean; events: { id: string; name: string; tickets: number }[]; tickets: number; pity: number; pityLimit: number; prices: { single: number; ten: number }; streak: number; themes: Theme[]; quests: Quest[]; allClaimed: boolean; allBonusGranted: boolean };
 type Rarity = "N" | "R" | "SR" | "SSR" | "SECRET";
 type Pull = { partId: string; name: string; rarity: Rarity; imagePath: string | null; isNew: boolean; guarantee: string };
@@ -100,7 +99,7 @@ export function GachaView() {
       <Card>
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <img src="/gacha/ticket.png" alt="" width={48} height={32} />
+            <img src="/gacha/ui/ticket.png" alt="" width={48} height={26} className="h-[26px] w-12 object-contain" />
             <div>
               <p className="text-xs text-muted">ガチャチケット</p>
               <p className="text-2xl font-bold text-primary">{data.tickets.toLocaleString("ja-JP")}</p>
@@ -114,13 +113,7 @@ export function GachaView() {
         </div>
       </Card>
 
-      <nav aria-label="ガチャのメニュー" className="grid grid-cols-4 gap-2">
-        {GACHA_LINKS.map((l) => (
-          <Link key={l.href} href={l.href} className="flex min-h-11 items-center justify-center rounded-full bg-accent-soft text-xs font-bold text-primary">{l.label}</Link>
-        ))}
-      </nav>
-
-      {data.isAdmin && <Link href="/gacha/admin" className="text-center text-sm text-accent-strong underline">ガチャの管理（りなだけ）</Link>}
+      <Link href="/gacha" className="text-sm text-accent-strong underline">← ガチャのトップへ</Link>
       {data.events.map((e) => (
         <Card key={e.id}>
           <div className="flex items-center justify-between gap-2">
@@ -130,18 +123,19 @@ export function GachaView() {
         </Card>
       ))}
 
+      <div id="quests" className="scroll-mt-4" />
       <Card title="今日のクエスト">
         <ul className="flex flex-col gap-2">
           {data.quests.map((q) => (
             <li key={q.id} className="flex items-center justify-between gap-2 text-sm">
-              <span>{q.claimed ? "✅" : q.done ? "🎁" : "⬜"} {q.label}</span>
+              <span className="flex items-center gap-2">{q.claimed ? <img src="/gacha/ui/clear.png" alt="達成" className="h-6 w-6 object-contain" /> : <span aria-hidden>{q.done ? "🎁" : "⬜"}</span>}<span>{q.label}<span className="ml-1 text-xs text-muted">（＋{q.reward}）</span></span></span>
               {q.claimed ? <span className="text-xs text-muted">受け取り済み</span>
                 : q.done ? <button type="button" className="btn btn-sm rounded-full bg-accent px-3 py-1 text-xs font-bold text-white" onClick={() => claim(q.id)}>受け取る</button>
                 : <span className="text-xs text-muted">まだ</span>}
             </li>
           ))}
         </ul>
-        <p className="mt-2 text-xs text-muted">{data.allBonusGranted ? "3つとも達成！ボーナスをもらいました" : "3つ全部受け取ると、追加ボーナスがもらえます"}</p>
+        <p className="mt-2 text-xs text-muted">{data.allBonusGranted ? "全部達成！ボーナスをもらいました" : "全部受け取ると、追加ボーナスがもらえます"}</p>
       </Card>
 
       <div role="tablist" className="grid grid-cols-2 gap-2 rounded-full bg-accent-soft p-1">
