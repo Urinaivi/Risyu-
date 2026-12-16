@@ -52,7 +52,7 @@ describe("ガチャを引く", () => {
     expect(a.body.cost).toBe(900);
     expect(a.body.pulls).toHaveLength(10);
     const bal = a.body.balance;
-    expect(bal).toBe(100 + a.body.refund);
+    expect(bal).toBe(100);
     await setWallet(h.me.id, 99);
     const b = await drawApi(h.me, 1);
     expect(b.status).toBe(409);
@@ -68,7 +68,7 @@ describe("ガチャを引く", () => {
     const b = await drawApi(h.partner, 10, "fantasy", id);
     expect(b.body).toEqual(a.body);
     const w = (await h.q(`select tickets, pity from public.gacha_wallets where user_id=$1`, [h.partner.id]))[0];
-    expect(w.tickets).toBe(100 + a.body.refund);
+    expect(w.tickets).toBe(100);
     expect(w.pity).toBe(10);
     expect(Number((await h.q(`select sum(count)::int n from public.gacha_items where user_id=$1`, [h.partner.id]))[0].n)).toBe(10);
   });
@@ -77,7 +77,7 @@ describe("ガチャを引く", () => {
     const r = await Promise.all([drawApi(h.partner, 1), drawApi(h.partner, 1)]);
     expect(r.map((x) => x.status).sort()).toEqual([200, 409]);
   });
-  it("ダブりはチケットに変わり、所持は正しく増える。残高と履歴の合計が一致する", async () => {
+  it("ダブっても自動でチケットにならず、所持数だけが増える。残高と履歴の合計が一致する", async () => {
     await setWallet(h.me.id, 100000);
     for (let i = 0; i < 6; i++) expect((await drawApi(h.me, 10, "classical")).status).toBe(200);
     const w = (await h.q(`select tickets from public.gacha_wallets where user_id=$1`, [h.me.id]))[0].tickets;
@@ -85,7 +85,7 @@ describe("ガチャを引く", () => {
     expect(w).toBe(last);
     const dup = await h.q(`select count(*)::int n from public.gacha_items where user_id=$1 and count>1`, [h.me.id]);
     expect(dup[0].n).toBeGreaterThan(0);
-    expect(Number((await h.q(`select count(*)::int n from public.gacha_ledger where reason='duplicate' and user_id=$1`, [h.me.id]))[0].n)).toBeGreaterThan(0);
+    expect(Number((await h.q(`select count(*)::int n from public.gacha_ledger where reason='duplicate' and user_id=$1`, [h.me.id]))[0].n)).toBe(0);
   });
   it("天井：99回のとき次はSSR確定でカウントが0に戻る。通常のSSRでは戻らない。無料枠は無い", async () => {
     await setWallet(h.me.id, 5000, 99);

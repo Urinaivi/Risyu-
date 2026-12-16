@@ -57,6 +57,8 @@ export const TABLES: TableDef[] = [
   { name: "gacha_outfits", modes: BOTH },
   { name: "gacha_albums", modes: FULL },
   { name: "gacha_exchanges", modes: BOTH },
+  { name: "gacha_exchange_items", modes: BOTH },
+  { name: "gacha_sales", modes: BOTH },
   { name: "gacha_secret_notices", modes: BOTH },
   { name: "gacha_events", modes: BOTH },
   { name: "gacha_rescue", modes: BOTH },

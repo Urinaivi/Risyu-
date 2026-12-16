@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ApiError } from "../errors";
 import { api, json, readJson, requireSession } from "../http";
 import * as av from "../gacha/avatar";
+import * as tr from "../gacha/trade";
 import * as ad from "../gacha/admin";
 import { query } from "../db";
 import * as g from "../gacha/service";
@@ -145,20 +146,30 @@ export const gachaAlbumDeleteHandler = api<IdCtx>(async (req, ctx) => {
   return json({ ok: true });
 });
 
+const Lines = z.array(z.object({ partId: z.string().min(1).max(60), qty: z.number().int().min(1).max(99) })).min(1).max(12);
 export const gachaExchangeListHandler = api(async (req) => {
   const s = await requireSession(req);
-  return json(await av.getExchange(s.user.id));
+  return json(await tr.getExchange(s.user.id));
 });
 export const gachaExchangeCreateHandler = api(async (req) => {
   const s = await requireSession(req, { write: true });
-  const b = await readJson(req, z.object({ give: z.string().min(1).max(60), want: z.string().min(1).max(60) }));
-  return json({ id: await av.requestExchange(s.user.id, b.give, b.want) }, 201);
+  const b = await readJson(req, z.object({ give: Lines, want: Lines }));
+  return json({ id: await tr.requestExchange(s.user.id, b.give, b.want) }, 201);
 });
 export const gachaExchangeActionHandler = (action: "accept" | "decline" | "cancel") => api<IdCtx>(async (req, ctx) => {
   const s = await requireSession(req, { write: true });
   const id = (await ctx.params).id;
-  await ({ accept: av.acceptExchange, decline: av.declineExchange, cancel: av.cancelExchange }[action])(s.user.id, id);
+  await ({ accept: tr.acceptExchange, decline: tr.declineExchange, cancel: tr.cancelExchange }[action])(s.user.id, id);
   return json({ ok: true });
+});
+export const gachaSellHandler = api(async (req) => {
+  const s = await requireSession(req, { write: true });
+  const b = await readJson(req, z.object({ items: Lines, dryRun: z.boolean().optional(), requestId: z.string().uuid().optional() }));
+  return json(await tr.sellItems(s.user.id, b.items, { dryRun: b.dryRun, batchId: b.requestId }));
+});
+export const gachaSalesHandler = api(async (req) => {
+  const s = await requireSession(req);
+  return json({ sales: await tr.saleHistory(s.user.id) });
 });
 
 // ---------- 管理（りなだけ）：テーマ・パーツ・確率・イベント・画像 ----------

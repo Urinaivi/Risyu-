@@ -1293,4 +1293,69 @@ alter table public.gacha_images enable row level security;
 alter table public.gacha_events enable row level security;
 insert into app_internal.migrations (version, name, checksum) values ('20261215000300', '20261215000300_gacha_admin.sql', 'd58bb52bb240c8f74e1145bb788024f7498fbdc7c25c2646ff8b19ad34b38925');
 
+-- ===== 20261215000400_gacha_rescue.sql =====
+-- ガチャ（その4）：ログイン救済（アバターを100回撫でると、途切れた連続ログインを続けたことにする）
+-- 救済の回数・期限・達成は、操作した本人の分だけをサーバーで数える。
+create table public.gacha_rescue (
+  user_id     uuid primary key references public.users (id),
+  prev_streak integer not null check (prev_streak >= 1),     -- 途切れる前の連続日数
+  break_day   date    not null,                              -- 途切れた日（最初にログインしなかった日）
+  strokes     integer not null default 0 check (strokes between 0 and 100),
+  day_strokes integer not null default 0 check (day_strokes between 0 and 100),
+  stroke_day  date,
+  done        boolean not null default false,
+  constraint gacha_rescue_done_full check (not done or strokes = 100)
+);
+alter table public.gacha_rescue enable row level security;
+insert into app_internal.migrations (version, name, checksum) values ('20261215000400', '20261215000400_gacha_rescue.sql', '48a878825799dc6248b117621a612dbd7996ba4dcad2faa967cdb11944700542');
+
+-- ===== 20261216000100_gacha_trade.sql =====
+-- ガチャ（売却と二人間の交換）
+-- ・ダブりは自動でチケットにしない。持っている個数だけ増える（売るのは本人が操作したときだけ）
+-- ・交換は、複数のアイテム・個数を、双方が出し合う形にする。成立は双方の承認がそろったときだけ
+
+-- 交換の中身（1つの交換に、渡す側・もらう側のアイテムが何行かつく）
+create table public.gacha_exchange_items (
+  exchange_id uuid    not null references public.gacha_exchanges (id),
+  side        text    not null check (side in ('give', 'want')),   -- give = 申請した人が渡す / want = 相手が渡す
+  part_id     text    not null references public.gacha_parts (id),
+  qty         integer not null check (qty between 1 and 99),
+  primary key (exchange_id, side, part_id)
+);
+create index gacha_exchange_items_part_idx on public.gacha_exchange_items (part_id);
+
+-- いままでの1個ずつの交換を、新しい形に写してから、古い列をなくす
+insert into public.gacha_exchange_items (exchange_id, side, part_id, qty)
+  select id, 'give', give_part, 1 from public.gacha_exchanges;
+insert into public.gacha_exchange_items (exchange_id, side, part_id, qty)
+  select id, 'want', want_part, 1 from public.gacha_exchanges;
+alter table public.gacha_exchanges drop constraint gacha_exchanges_two_parts;
+alter table public.gacha_exchanges drop column give_part;
+alter table public.gacha_exchanges drop column want_part;
+
+-- 売却の履歴（消せない・書き換えられない）
+create table public.gacha_sales (
+  id         uuid primary key default gen_random_uuid(),
+  batch_id   uuid    not null,                    -- 1回の売却操作（二重送信を防ぐ）
+  user_id    uuid    not null references public.users (id),
+  part_id    text    not null references public.gacha_parts (id),
+  qty        integer not null check (qty between 1 and 9999),
+  unit       integer not null check (unit >= 0),   -- 売ったときの1個あたりのチケット
+  total      integer not null check (total >= 0),
+  created_at timestamptz not null default now()
+);
+create unique index gacha_sales_batch_part on public.gacha_sales (batch_id, part_id);
+create index gacha_sales_user_idx on public.gacha_sales (user_id, created_at desc);
+create trigger gacha_sales_immutable before update or delete on public.gacha_sales
+  for each row execute function public.points_immutable();
+
+-- チケット履歴の理由に「sale」を追加
+alter table public.gacha_ledger drop constraint gacha_ledger_reason_check;
+alter table public.gacha_ledger add constraint gacha_ledger_reason_check
+  check (reason in ('draw_single', 'draw_ten', 'duplicate', 'login', 'login_milestone', 'quest', 'quest_all', 'admin', 'event', 'sale'));
+
+alter table public.gacha_exchange_items enable row level security;
+alter table public.gacha_sales enable row level security;
+insert into app_internal.migrations (version, name, checksum) values ('20261216000100', '20261216000100_gacha_trade.sql', '9d9fc4e279e91103000943656c7472d643b33126948b01e1b974d55907137be8');
+
 commit;

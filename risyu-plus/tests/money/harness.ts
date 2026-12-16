@@ -129,6 +129,9 @@ export async function bootstrap(): Promise<Harness> {
     if (path === "/api/gacha/admin/images") return gacha.gachaAdminImageUploadHandler;
     if (/^\/api\/gacha\/images\/[^/]+$/.test(path)) return gacha.gachaImageGetHandler;
     if (/^\/api\/gacha\/events\/[^/]+\/claim$/.test(path)) return gacha.gachaEventClaimHandler;
+    if (path === "/api/gacha/sell") return gacha.gachaSellHandler;
+    if (path === "/api/gacha/sales") return gacha.gachaSalesHandler;
+    if (path === "/api/gacha/rescue") return gacha.gachaRescueHandler;
     if (path === "/api/gacha/avatars") return gacha.gachaAvatarsHandler;
     if (path === "/api/gacha/dress") return gacha.gachaDressHandler;
     if (path === "/api/gacha/avatar") return gacha.gachaAvatarSaveHandler;

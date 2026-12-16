@@ -12,8 +12,8 @@ type Theme = { id: string; name: string; description: string | null; kind: "even
 type Quest = { id: "points" | "draw" | "write"; label: string; done: boolean; claimed: boolean };
 type HomeData = { isAdmin: boolean; events: { id: string; name: string; tickets: number }[]; tickets: number; pity: number; pityLimit: number; prices: { single: number; ten: number }; streak: number; themes: Theme[]; quests: Quest[]; allClaimed: boolean; allBonusGranted: boolean };
 type Rarity = "N" | "R" | "SR" | "SSR" | "SECRET";
-type Pull = { partId: string; name: string; rarity: Rarity; imagePath: string | null; isNew: boolean; guarantee: string; refund: number };
-type Result = { count: 1 | 10; cost: number; refund: number; pulls: Pull[]; balance: number };
+type Pull = { partId: string; name: string; rarity: Rarity; imagePath: string | null; isNew: boolean; guarantee: string };
+type Result = { count: 1 | 10; cost: number; pulls: Pull[]; balance: number };
 type Hist = { at: string; themeName: string; partName: string; rarity: Rarity; guarantee: string; imagePath: string | null };
 
 const RARITY_STYLE: Record<Rarity, { label: string; box: string; text: string }> = {
@@ -191,7 +191,7 @@ export function GachaView() {
               <p className={`text-sm font-bold tracking-widest ${RARITY_STYLE[cur.rarity].text}`}>{cur.rarity === "SECRET" ? "✨ SECRET ✨" : cur.rarity === "SSR" ? "⭐ SSR ⭐" : RARITY_STYLE[cur.rarity].label}</p>
               <PartImg src={cur.imagePath} size={128} />
               <p className="text-base font-bold">{cur.name}</p>
-              <p className="text-xs text-muted">{cur.isNew ? "NEW!" : `ダブり → チケット＋${cur.refund}`}{cur.guarantee === "pity" ? "（SSR確定）" : ""}</p>
+              <p className="text-xs text-muted">{cur.isNew ? "NEW!" : "ダブり（所持数が増えました）"}{cur.guarantee === "pity" ? "（SSR確定）" : ""}</p>
             </div>
             <p className="text-xs text-muted">{step + 1} / {result.pulls.length}</p>
             <div className="grid w-full grid-cols-2 gap-2">
@@ -211,7 +211,7 @@ export function GachaView() {
                 </li>
               ))}
             </ul>
-            <p className="text-center text-sm">のこりチケット <b>{result.balance.toLocaleString("ja-JP")}</b>{result.refund > 0 && <span className="text-xs text-muted">（ダブり返還 ＋{result.refund}）</span>}</p>
+            <p className="text-center text-sm">のこりチケット <b>{result.balance.toLocaleString("ja-JP")}</b></p>
             <Button onClick={() => setResult(null)}>とじる</Button>
           </div>
         )}

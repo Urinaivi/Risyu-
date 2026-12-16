@@ -16,9 +16,6 @@ export type Rng = () => number; // [0,1)
 export const PRICE_SINGLE = 100;
 export const PRICE_TEN = 900;
 export const PITY_LIMIT = 100;
-/** ダブり1個あたりの返還チケット */
-export const DUPLICATE_TICKETS: Record<Rarity, number> = { N: 10, R: 20, SR: 50, SSR: 200, SECRET: 500 };
-
 export const DEFAULT_RATES: Rates = {
   normal: { N: 60, R: 28, SR: 8.9, SSR: 3, SECRET: 0.1 },
   guaranteed: { N: 0, R: 80, SR: 16.8, SSR: 3, SECRET: 0.2 },

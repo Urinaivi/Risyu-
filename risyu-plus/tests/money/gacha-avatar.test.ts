@@ -122,53 +122,6 @@ describe("ガチャアルバム（本人だけ）", () => {
   });
 });
 
-describe("パーツ交換", () => {
-  const cnt = async (u: string, p: string) => (await h.q(`select count from public.gacha_items where user_id=$1 and part_id=$2`, [u, p]))[0]?.count ?? 0;
-  const req = (u: any, g: string, w: string) => h.call(u, "POST", "/api/gacha/exchange", { give: g, want: w });
-  it("ダブり分だけ出せる（手元に1個は残す）。申請中は所持が変わらず、押さえられた分は二重に出せない", async () => {
-    await give(h.me.id, "classical-0", 2); await give(h.partner.id, "classical-1", 3); await give(h.me.id, "classical-2", 1); await give(h.partner.id, "classical-3", 1);
-    expect((await req(h.me, "classical-2", "classical-1")).status).toBe(409);   // 自分に余りが無い
-    expect((await req(h.me, "classical-0", "classical-3")).status).toBe(409);   // 相手に余りが無い
-    const a = await req(h.me, "classical-0", "classical-1");
-    expect(a.status).toBe(201);
-    expect([await cnt(h.me.id, "classical-0"), await cnt(h.partner.id, "classical-1")]).toEqual([2, 3]);   // 承認まで変わらない
-    expect((await req(h.me, "classical-0", "classical-1")).status).toBe(409);   // 同じ1個を二重に出せない
-    const view = (await h.call(h.partner, "GET", "/api/gacha/exchange")).body;
-    expect(view.incoming).toHaveLength(1);
-    expect((await h.call(h.partner, "GET", "/api/gacha/avatars")).body.incomingExchanges).toBe(1);
-    expect((await h.call(h.me, "GET", "/api/gacha/avatars")).body.incomingExchanges).toBe(0);
-    (globalThis as any).__ex = a.body.id;
-  });
-  it("申請した本人は承認できない。承認すると成立し、二重には実行されない", async () => {
-    const id = (globalThis as any).__ex;
-    expect((await h.call(h.me, "POST", `/api/gacha/exchange/${id}/accept`, {})).status).toBe(403);
-    expect((await h.call(h.partner, "POST", `/api/gacha/exchange/${id}/cancel`, {})).status).toBe(403);
-    const [a, b] = await Promise.all([h.call(h.partner, "POST", `/api/gacha/exchange/${id}/accept`, {}), h.call(h.partner, "POST", `/api/gacha/exchange/${id}/accept`, {})]);
-    expect([a.status, b.status].sort()).toEqual([200, 409]);
-    expect([await cnt(h.me.id, "classical-0"), await cnt(h.partner.id, "classical-0")]).toEqual([1, 1]);
-    expect([await cnt(h.me.id, "classical-1"), await cnt(h.partner.id, "classical-1")]).toEqual([1, 2]);
-    expect((await h.call(h.partner, "POST", `/api/gacha/exchange/${id}/accept`, {})).status).toBe(409);
-  });
-  it("断る・取り消すと成立せず、所持は変わらない。第三者・他人の交換は触れない", async () => {
-    await give(h.me.id, "classical-4", 2); await give(h.partner.id, "classical-5", 2);
-    const a = await req(h.me, "classical-4", "classical-5");
-    expect((await h.call(h.partner, "POST", `/api/gacha/exchange/${a.body.id}/decline`, {})).status).toBe(200);
-    const b = await req(h.partner, "classical-5", "classical-4");
-    expect((await h.call(h.me, "POST", `/api/gacha/exchange/${b.body.id}/decline`, {})).status).toBe(200);
-    const c = await req(h.me, "classical-4", "classical-5");
-    expect((await h.call(h.me, "POST", `/api/gacha/exchange/${c.body.id}/cancel`, {})).status).toBe(200);
-    expect((await h.call(h.partner, "POST", `/api/gacha/exchange/${c.body.id}/accept`, {})).status).toBe(409);
-    expect([await cnt(h.me.id, "classical-4"), await cnt(h.partner.id, "classical-5")]).toEqual([2, 2]);
-    expect((await h.call(h.me, "POST", `/api/gacha/exchange/${randomUUID()}/cancel`, {})).status).toBe(404);
-  });
-  it("承認前に数が減ったら成立しない", async () => {
-    const a = await req(h.me, "classical-4", "classical-5");
-    await give(h.me.id, "classical-4", 1);   // ダブりが無くなった
-    expect((await h.call(h.partner, "POST", `/api/gacha/exchange/${a.body.id}/accept`, {})).status).toBe(409);
-    expect([await cnt(h.me.id, "classical-4"), await cnt(h.partner.id, "classical-5")]).toEqual([1, 2]);
-  });
-});
-
 describe("SECRET通知", () => {
   it("SECRETを引くと、二人のホームに誰が引いたか出る", async () => {
     await h.q(`update public.gacha_rates set percent = case when rarity='SECRET' then 100 else 0 end where slot='normal'`);

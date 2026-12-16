@@ -1,6 +1,6 @@
 import { addDays, jstToday } from "../../lib/date";
 import {
-  DEFAULT_RATES, DUPLICATE_TICKETS, PITY_LIMIT, PRICE_SINGLE, PRICE_TEN, RARITIES, drawMany, ratesValid, secureRng,
+  DEFAULT_RATES, PITY_LIMIT, PRICE_SINGLE, PRICE_TEN, RARITIES, drawMany, ratesValid, secureRng,
   type Category, type Item, type Rarity, type Rates, type Rng,
 } from "../../lib/gacha/engine";
 import { query, withTx, type Tx } from "../db";
@@ -84,14 +84,14 @@ export async function getRates(q: Pick<Tx, "query"> = { query }): Promise<Rates>
 }
 
 // ---------- 財布（チケット・天井） ----------
-async function lockWallet(tx: Tx, userId: string): Promise<{ tickets: number; pity: number }> {
+export async function lockWallet(tx: Tx, userId: string): Promise<{ tickets: number; pity: number }> {
   await tx.query(`insert into public.gacha_wallets (user_id) values ($1) on conflict do nothing`, [userId]);
   const r = await tx.query<{ tickets: number; pity: number }>(`select tickets, pity from public.gacha_wallets where user_id = $1 for update`, [userId]);
   return r[0];
 }
 
 /** チケットを増やす。ref が同じ付与は1回しか入らない（入ったら true） */
-async function grant(tx: Tx, userId: string, wallet: { tickets: number }, delta: number, reason: string, ref: string | null): Promise<boolean> {
+export async function grant(tx: Tx, userId: string, wallet: { tickets: number }, delta: number, reason: string, ref: string | null): Promise<boolean> {
   if (delta <= 0) return false;
   const bal = wallet.tickets + delta;
   const ins = await tx.query(
@@ -232,9 +232,9 @@ export async function getHome(userId: string, now = new Date()) {
 // ---------- 抽選 ----------
 export type PullView = {
   partId: string; name: string; category: Category; rarity: Rarity; imagePath: string | null; themeId: string;
-  isNew: boolean; guarantee: "none" | "rplus" | "pity"; refund: number;
+  isNew: boolean; guarantee: "none" | "rplus" | "pity";
 };
-export type DrawResult = { requestId: string; themeId: string; count: 1 | 10; cost: number; refund: number; at: string; pulls: PullView[]; balance: number; pity: number };
+export type DrawResult = { requestId: string; themeId: string; count: 1 | 10; cost: number; at: string; pulls: PullView[]; balance: number; pity: number };
 
 type PartRow = { id: string; theme_id: string; name: string; category: Category; rarity: Rarity; image_path: string | null };
 
@@ -262,32 +262,25 @@ export async function draw(userId: string, themeId: string, count: number, reque
 
     const owned = new Set((await tx.query<{ part_id: string }>(`select part_id from public.gacha_items where user_id=$1 and part_id = any($2)`, [userId, parts.map((p) => p.id)])).map((r) => r.part_id));
     const pulls: PullView[] = [];
-    let refund = 0;
     for (const p of out.pulls) {
       const part = byId.get(p.item.id)!;
       const isNew = !owned.has(part.id);
-      const r = isNew ? 0 : DUPLICATE_TICKETS[part.rarity];
       owned.add(part.id);
-      refund += r;
       await tx.query(
         `insert into public.gacha_items (user_id, part_id, count) values ($1,$2,1) on conflict (user_id, part_id) do update set count = public.gacha_items.count + 1`, [userId, part.id]);
       await tx.query(
         `insert into public.gacha_draw_history (user_id, theme_id, part_id, rarity, guarantee, ssr_kind) values ($1,$2,$3,$4,$5,$6)`,
         [userId, themeId, part.id, part.rarity, p.guarantee, p.ssrKind]);
       if (part.rarity === "SECRET") await tx.query(`insert into public.gacha_secret_notices (user_id, part_id, created_at) values ($1,$2,$3)`, [userId, part.id, now]);
-      pulls.push({ partId: part.id, name: part.name, category: part.category, rarity: part.rarity, imagePath: part.image_path, themeId, isNew, guarantee: p.guarantee, refund: r });
+      pulls.push({ partId: part.id, name: part.name, category: part.category, rarity: part.rarity, imagePath: part.image_path, themeId, isNew, guarantee: p.guarantee });
     }
-    // 消費 → ダブり返還 の順に履歴へ（残高は1行ごとに確定）
+    // ダブっても自動ではチケットにしない（持っている個数が増えるだけ。売るのは本人が操作したとき）
     const afterSpend = w.tickets - cost;
     await tx.query(`insert into public.gacha_ledger (user_id, delta, balance_after, reason, ref) values ($1,$2,$3,$4,$5)`,
       [userId, -cost, afterSpend, count === 10 ? "draw_ten" : "draw_single", `draw:${requestId}`]);
-    let balance = afterSpend;
-    if (refund > 0) {
-      balance += refund;
-      await tx.query(`insert into public.gacha_ledger (user_id, delta, balance_after, reason, ref) values ($1,$2,$3,'duplicate',$4)`, [userId, refund, balance, `dup:${requestId}`]);
-    }
+    const balance = afterSpend;
     await tx.query(`update public.gacha_wallets set tickets=$2, pity=$3, updated_at=now() where user_id=$1`, [userId, balance, out.pityCount]);
-    const result: DrawResult = { requestId, themeId, count, cost, refund, at: now.toISOString(), pulls, balance, pity: out.pityCount };
+    const result: DrawResult = { requestId, themeId, count, cost, at: now.toISOString(), pulls, balance, pity: out.pityCount };
     await tx.query(`insert into public.gacha_draw_requests (user_id, request_id, result, created_at) values ($1,$2,$3,$4)`, [userId, requestId, JSON.stringify(result), now]);
     await tx.query(`delete from public.gacha_draw_history where user_id=$1 and id not in (select id from public.gacha_draw_history where user_id=$1 order by id desc limit ${HISTORY_LIMIT})`, [userId]);
     return result;

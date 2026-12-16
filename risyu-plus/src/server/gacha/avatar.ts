@@ -6,7 +6,7 @@ import {
 import type { Category, Rarity } from "../../lib/gacha/engine";
 import { query, withTx, type Tx } from "../db";
 import { ApiError } from "../errors";
-import { notifyUsers } from "../push/service";
+import { SALE_PRICE } from "../../lib/gacha/trade";
 import { motionTier } from "../../lib/gacha/behavior";
 import { ensureSeed, rescueStatus } from "./service";
 
@@ -43,7 +43,7 @@ export type PartView = { id: string; themeId: string; name: string; description:
 const pv = (r: PartRow): PartView => ({ id: r.id, themeId: r.theme_id, name: r.name, description: r.description, category: r.category, rarity: r.rarity, imagePath: r.image_path, layerOrder: r.layer_order });
 const SEL = `id, theme_id, name, description, category, rarity, image_path, layer_order, in_pool`;
 
-async function allParts(q: Pick<Tx, "query"> = { query }): Promise<Map<string, PartView>> {
+export async function allParts(q: Pick<Tx, "query"> = { query }): Promise<Map<string, PartView>> {
   return new Map((await q.query<PartRow>(`select ${SEL} from public.gacha_parts`)).map((r) => [r.id, pv(r)]));
 }
 /** 持っている数（初期パーツは全員1個） */
@@ -55,7 +55,7 @@ async function ownedCounts(q: Pick<Tx, "query">, userId: string): Promise<Map<st
 }
 
 // ---------- アバター ----------
-async function loadEquipment(q: Pick<Tx, "query">, userId: string) {
+export async function loadEquipment(q: Pick<Tx, "query">, userId: string) {
   const r = await q.query<{ name: string | null; equipment: unknown }>(`select name, equipment from public.gacha_avatars where user_id=$1`, [userId]);
   return { name: r[0]?.name ?? null, equipment: r[0] ? normalizeEquipment(r[0].equipment) : DEFAULT_EQUIPMENT };
 }
@@ -105,12 +105,18 @@ async function check(tx: Pick<Tx, "query">, userId: string, eq: Equipment) {
   const counts = await ownedCounts(tx, userId);
   const err = validateEquipment(eq, (id): PartLite | undefined => parts.get(id), (id) => counts.has(id));
   if (err) throw new ApiError("bad_request", err);
+  // 交換中のアイテムは装備できない（手元に、交換で押さえられていない分が1個必要）
+  const res = await reservedCounts(tx, userId);
+  for (const id of new Set<string>([...Object.values(eq.slots).filter((v): v is string => !!v), ...eq.acc])) {
+    if ((counts.get(id) ?? 0) - (res.get(id) ?? 0) < 1) throw new ApiError("conflict", `「${parts.get(id)?.name ?? id}」は交換中なので、装備できません`);
+  }
 }
 
 /** 自分のアバターだけを保存する。相手のものは、この関数では触れない */
 export async function saveAvatar(userId: string, input: { equipment?: unknown; name?: string | null }): Promise<{ equipment: Equipment; avatarName: string | null }> {
   await ensureStarter();
   return withTx(async (tx) => {
+    await tx.query(`select pg_advisory_xact_lock(hashtextextended('gacha:exchange', 0))`);   // 交換・売却と同時に走らない
     const cur = await loadEquipment(tx, userId);
     let eq = cur.equipment;
     if (input.equipment !== undefined) { eq = normalizeEquipment(input.equipment); await check(tx, userId, eq); }
@@ -161,9 +167,10 @@ export async function getDex(userId: string, now = new Date()) {
     `select id, name, kind, ends_at from public.gacha_themes where published and starts_at <= $1 order by sort_order, id`, [now]);
   const parts = (await query<PartRow>(`select ${SEL} from public.gacha_parts where in_pool and theme_id = any($1) order by sort_order, id`, [themes.map((t) => t.id)])).map(pv);
   const counts = await ownedCounts({ query }, userId);
+  const hold = await holdings({ query }, userId);
   return {
     themes: themes.map((t) => ({ id: t.id, name: t.name, kind: t.kind, ended: t.ends_at !== null && t.ends_at <= now })),
-    parts: parts.map((p) => ({ ...p, count: counts.get(p.id) ?? 0 })),
+    parts: parts.map((p) => { const h = hold.get(p.id); return { ...p, count: counts.get(p.id) ?? 0, equipped: h?.equipped ?? 0, reserved: h?.reserved ?? 0, free: h?.free ?? 0, price: SALE_PRICE[p.rarity] }; }),
   };
 }
 
@@ -191,90 +198,31 @@ export async function deleteAlbum(userId: string, id: string) {
   if (r.length === 0) throw new ApiError("not_found", "画像が見つかりません");
 }
 
-// ---------- パーツ交換 ----------
-type Ex = { id: string; from_user: string; to_user: string; give_part: string; want_part: string; status: string; created_at: Date; resolved_at: Date | null };
+// ---------- 持ち物の状態（交換・売却・装備で共通） ----------
+export type Holding = { have: number; equipped: number; reserved: number; free: number };
 
-/** 交換に出せる数 = 持っている数 − 1（手元に最低1個） − 申請中で押さえられている数 */
-async function available(q: Pick<Tx, "query">, userId: string, partId: string, exceptId?: string): Promise<number> {
-  const have = (await q.query<{ count: number }>(`select count from public.gacha_items where user_id=$1 and part_id=$2`, [userId, partId]))[0]?.count ?? 0;
-  const held = (await q.query<{ n: number }>(
-    `select count(*)::int as n from public.gacha_exchanges where status='pending' and ($3::uuid is null or id <> $3)
-       and ((from_user=$1 and give_part=$2) or (to_user=$1 and want_part=$2))`, [userId, partId, exceptId ?? null]))[0].n;
-  return have - 1 - held;
+/** 交換中で押さえられている数（自分が渡す側として出している分） */
+export async function reservedCounts(q: Pick<Tx, "query">, userId: string, exceptId?: string): Promise<Map<string, number>> {
+  const rows = await q.query<{ part_id: string; n: number }>(
+    `select i.part_id, sum(i.qty)::int as n from public.gacha_exchange_items i join public.gacha_exchanges e on e.id = i.exchange_id
+      where e.status = 'pending' and ($2::uuid is null or e.id <> $2)
+        and ((i.side = 'give' and e.from_user = $1) or (i.side = 'want' and e.to_user = $1)) group by i.part_id`, [userId, exceptId ?? null]);
+  return new Map(rows.map((r) => [r.part_id, r.n]));
 }
 
-async function partnerOf(userId: string): Promise<string> {
-  const r = await query<{ id: string }>(`select id from public.users where id <> $1 order by created_at limit 1`, [userId]);
-  if (r.length === 0) throw new ApiError("conflict", "相手がまだ登録されていません");
-  return r[0].id;
+/** 持っているアイテムごとの「持っている数・装備中・交換中・自由に使える数」。初期パーツは含めない（売れない・交換できない） */
+export async function holdings(q: Pick<Tx, "query">, userId: string, exceptId?: string): Promise<Map<string, Holding>> {
+  const have = await q.query<{ part_id: string; count: number }>(`select part_id, count from public.gacha_items where user_id=$1`, [userId]);
+  const eq = (await loadEquipment(q, userId)).equipment;
+  const worn = new Set<string>([...Object.values(eq.slots).filter((v): v is string => !!v), ...eq.acc]);
+  const res = await reservedCounts(q, userId, exceptId);
+  const m = new Map<string, Holding>();
+  for (const r of have) {
+    const equipped = worn.has(r.part_id) ? 1 : 0, reserved = res.get(r.part_id) ?? 0;
+    m.set(r.part_id, { have: r.count, equipped, reserved, free: Math.max(0, r.count - equipped - reserved) });
+  }
+  return m;
 }
-
-export async function getExchange(userId: string) {
-  await ensureStarter();
-  const parts = await allParts();
-  const partner = await query<{ id: string; nickname: string }>(`select id, nickname from public.users where id <> $1 order by created_at limit 1`, [userId]);
-  const view = (r: Ex) => ({ id: r.id, mine: r.from_user === userId, status: r.status, give: parts.get(r.give_part) ?? null, want: parts.get(r.want_part) ?? null, createdAt: r.created_at.toISOString() });
-  const open = await query<Ex>(`select * from public.gacha_exchanges where status='pending' and (from_user=$1 or to_user=$1) order by created_at`, [userId]);
-  const recent = await query<Ex>(`select * from public.gacha_exchanges where status <> 'pending' and (from_user=$1 or to_user=$1) order by resolved_at desc limit 20`, [userId]);
-  const dups = async (uid: string) => {
-    const rows = await query<{ part_id: string }>(`select part_id from public.gacha_items where user_id=$1 and count >= 2`, [uid]);
-    const out: PartView[] = [];
-    for (const r of rows) { const p = parts.get(r.part_id); if (p && (await available({ query }, uid, r.part_id)) >= 1) out.push(p); }
-    return out;
-  };
-  return {
-    partner: partner[0] ?? null,
-    incoming: open.filter((r) => r.to_user === userId).map(view),
-    outgoing: open.filter((r) => r.from_user === userId).map(view),
-    recent: recent.map(view),
-    myTradable: await dups(userId),
-    partnerTradable: partner[0] ? await dups(partner[0].id) : [],
-  };
-}
-
-export async function requestExchange(userId: string, give: string, want: string): Promise<string> {
-  const to = await partnerOf(userId);
-  const id = await withTx(async (tx) => {
-    await tx.query(`select pg_advisory_xact_lock(hashtextextended('gacha:exchange', 0))`);
-    if ((await available(tx, userId, give)) < 1) throw new ApiError("conflict", "そのパーツは、ダブっている分がないので交換に出せません");
-    if ((await available(tx, to, want)) < 1) throw new ApiError("conflict", "相手がそのパーツを交換に出せる状態ではありません");
-    const r = await tx.query<{ id: string }>(`insert into public.gacha_exchanges (from_user, to_user, give_part, want_part) values ($1,$2,$3,$4) returning id`, [userId, to, give, want]);
-    return r[0].id;
-  });
-  void notifyUsers([to], "points", { title: "パーツ交換のお願い", body: "ガチャの交換リクエストが届きました", url: "/gacha/exchange", tag: "gacha-exchange" });
-  return id;
-}
-
-async function resolve(userId: string, id: string, action: "accept" | "decline" | "cancel") {
-  idOf(id, "交換");
-  return withTx(async (tx) => {
-    await tx.query(`select pg_advisory_xact_lock(hashtextextended('gacha:exchange', 0))`);
-    const ex = (await tx.query<Ex>(`select * from public.gacha_exchanges where id=$1 for update`, [id]))[0];
-    if (!ex || (ex.from_user !== userId && ex.to_user !== userId)) throw new ApiError("not_found", "交換が見つかりません");
-    if (ex.status !== "pending") throw new ApiError("conflict", "この交換は、もう終わっています");
-    if (action === "accept") {
-      if (ex.to_user !== userId) throw new ApiError("forbidden", "承認できるのは、お願いされた側だけです");
-      // 申請ぶんの押さえを除いても、お互い2個以上持っていること（手元に1個残る）
-      if ((await available(tx, ex.from_user, ex.give_part, ex.id)) < 1 || (await available(tx, ex.to_user, ex.want_part, ex.id)) < 1)
-        throw new ApiError("conflict", "パーツの数が変わったため、この交換は成立できません。申請を取り消してください");
-      const mv = async (uid: string, part: string, d: number) => {
-        await tx.query(`insert into public.gacha_items (user_id, part_id, count) values ($1,$2,1) on conflict (user_id, part_id) do update set count = public.gacha_items.count + ($3)`, [uid, part, d]);
-      };
-      await mv(ex.from_user, ex.give_part, -1); await mv(ex.to_user, ex.give_part, +1);
-      await mv(ex.to_user, ex.want_part, -1); await mv(ex.from_user, ex.want_part, +1);
-    } else if (action === "cancel" && ex.from_user !== userId) {
-      throw new ApiError("forbidden", "取り消せるのは、申請した側だけです。断るときは「ことわる」を使ってください");
-    } else if (action === "decline" && ex.to_user !== userId) {
-      throw new ApiError("forbidden", "断れるのは、お願いされた側だけです");
-    }
-    const status = action === "accept" ? "completed" : action === "decline" ? "declined" : "cancelled";
-    await tx.query(`update public.gacha_exchanges set status=$2, resolved_at=now() where id=$1`, [id, status]);
-    return { otherUser: ex.from_user === userId ? ex.to_user : ex.from_user };
-  });
-}
-export const acceptExchange = (u: string, id: string) => resolve(u, id, "accept");
-export const declineExchange = (u: string, id: string) => resolve(u, id, "decline");
-export const cancelExchange = (u: string, id: string) => resolve(u, id, "cancel");
 
 export async function incomingExchangeCount(userId: string): Promise<number> {
   return (await query<{ n: number }>(`select count(*)::int as n from public.gacha_exchanges where to_user=$1 and status='pending'`, [userId]))[0].n;

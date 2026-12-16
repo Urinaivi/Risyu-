@@ -115,7 +115,7 @@ export async function updatePart(id: string, i: Omit<PartInput, "themeId">) {
 /** 誰かが持っている・引かれたことがあるパーツは削除できない。「出さない（排出対象から外す）」にしてもらう */
 export async function deletePart(id: string) {
   await withTx(async (tx) => {
-    const used = await tx.query(`select 1 from public.gacha_items where part_id=$1 union all select 1 from public.gacha_draw_history where part_id=$1 union all select 1 from public.gacha_exchanges where give_part=$1 or want_part=$1 union all select 1 from public.gacha_secret_notices where part_id=$1 limit 1`, [id]);
+    const used = await tx.query(`select 1 from public.gacha_items where part_id=$1 union all select 1 from public.gacha_draw_history where part_id=$1 union all select 1 from public.gacha_exchange_items where part_id=$1 union all select 1 from public.gacha_sales where part_id=$1 union all select 1 from public.gacha_secret_notices where part_id=$1 limit 1`, [id]);
     if (used.length > 0) throw new ApiError("conflict", "このパーツは持っている人・引かれた記録があるので、削除できません。「排出する」をオフにしてください");
     const r = await tx.query(`delete from public.gacha_parts where id=$1 and theme_id <> 'starter' returning id`, [id]);
     if (r.length === 0) throw nf("パーツ");
