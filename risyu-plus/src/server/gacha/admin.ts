@@ -1,0 +1,199 @@
+import { randomBytes } from "node:crypto";
+import { addDays, jstToday } from "../../lib/date";
+import { RARITIES, ratesValid, type Rarity, type Rates } from "../../lib/gacha/engine";
+import { query, withTx, type Tx } from "../db";
+import { ApiError } from "../errors";
+import { ensureStarter } from "./avatar";
+import { getRates, getSettings, putSettings, type Settings } from "./service";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const nf = (what: string) => new ApiError("not_found", `${what}が見つかりません`);
+const IMG_URL = /^\/api\/gacha\/images\/[0-9a-f-]{36}$/;
+
+// ---------- 画像 ----------
+export const IMAGE_MAX_BYTES = 280_000;
+export async function saveImage(mime: "image/jpeg" | "image/png", base64: string, kind: "part" | "theme"): Promise<string> {
+  const buf = Buffer.from(base64, "base64");
+  if (buf.length > IMAGE_MAX_BYTES) throw new ApiError("bad_request", "画像が大きすぎます（280KBまで）");
+  const png = buf.length > 24 && buf.readUInt32BE(0) === 0x89504e47;
+  const jpg = buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8;
+  if ((mime === "image/png" && !png) || (mime === "image/jpeg" && !jpg)) throw new ApiError("bad_request", "画像の形式が正しくありません");
+  if (kind === "part") {
+    // パーツの絵は、共通の規格（64×96の透過PNG）だけ
+    if (!png || buf.readUInt32BE(16) !== 64 || buf.readUInt32BE(20) !== 96) throw new ApiError("bad_request", "パーツの絵は、64×96ピクセルの透過PNGにしてください");
+  }
+  const total = (await query<{ n: number }>(`select count(*)::int as n from public.gacha_images`))[0].n;
+  if (total >= 800) throw new ApiError("conflict", "保存できる画像の数がいっぱいです。使っていない画像を整理してください");
+  const r = await query<{ id: string }>(`insert into public.gacha_images (mime, data) values ($1,$2) returning id`, [mime, base64]);
+  return `/api/gacha/images/${r[0].id}`;
+}
+export async function loadImage(id: string) {
+  if (!UUID.test(id)) throw nf("画像");
+  const r = await query<{ mime: string; data: string }>(`select mime, data from public.gacha_images where id=$1`, [id]);
+  if (r.length === 0) throw nf("画像");
+  return r[0];
+}
+const imagePathOk = (p: string | null | undefined) => p == null || p === "" || IMG_URL.test(p) || /^\/gacha\/parts\/[a-z0-9-]+\.png$/.test(p);
+
+// ---------- 一覧 ----------
+export async function adminOverview() {
+  await ensureStarter();
+  const themes = await query<{ id: string; name: string; description: string | null; kind: string; image_path: string | null; starts_at: Date; ends_at: Date | null; sort_order: number; published: boolean }>(
+    `select * from public.gacha_themes where id <> 'starter' order by sort_order, id`);
+  const parts = await query<{ id: string; theme_id: string; name: string; description: string | null; category: string; rarity: string; image_path: string | null; in_pool: boolean; owned: number }>(
+    `select p.id, p.theme_id, p.name, p.description, p.category, p.rarity, p.image_path, p.in_pool,
+            (select coalesce(sum(i.count),0)::int from public.gacha_items i where i.part_id = p.id) as owned
+       from public.gacha_parts p where p.theme_id <> 'starter' order by p.theme_id, p.sort_order, p.id`);
+  const events = await query<{ id: string; name: string; on_date: string; days: number; tickets: number; recurring: boolean; target_user: string | null; enabled: boolean }>(
+    `select id, name, to_char(on_date,'YYYY-MM-DD') as on_date, days, tickets, recurring, target_user, enabled from public.gacha_events order by on_date, created_at`);
+  const users = await query<{ id: string; nickname: string }>(`select id, nickname from public.users order by role`);
+  return {
+    themes: themes.map((t) => ({ id: t.id, name: t.name, description: t.description, kind: t.kind, imagePath: t.image_path, startsAt: t.starts_at.toISOString(), endsAt: t.ends_at?.toISOString() ?? null, sortOrder: t.sort_order, published: t.published })),
+    parts: parts.map((p) => ({ id: p.id, themeId: p.theme_id, name: p.name, description: p.description, category: p.category, rarity: p.rarity, imagePath: p.image_path, inPool: p.in_pool, owned: p.owned })),
+    rates: await getRates(),
+    settings: await getSettings(),
+    events: events.map((e) => ({ id: e.id, name: e.name, onDate: e.on_date, days: e.days, tickets: e.tickets, recurring: e.recurring, targetUser: e.target_user, enabled: e.enabled })),
+    users,
+  };
+}
+
+// ---------- テーマ ----------
+export type ThemeInput = { name: string; description?: string | null; kind: "event" | "permanent"; imagePath?: string | null; startsAt: string; endsAt?: string | null; sortOrder?: number; published?: boolean };
+function themeArgs(i: ThemeInput) {
+  if (!imagePathOk(i.imagePath)) throw new ApiError("bad_request", "画像の指定が正しくありません");
+  const s = new Date(i.startsAt), e = i.endsAt ? new Date(i.endsAt) : null;
+  if (isNaN(s.getTime()) || (e && isNaN(e.getTime()))) throw new ApiError("bad_request", "日時が正しくありません");
+  if (e && e <= s) throw new ApiError("bad_request", "終了日時は開始日時より後にしてください");
+  if (i.kind === "event" && !e) throw new ApiError("bad_request", "イベントのガチャには、終了日時を入れてください");
+  if (i.kind === "permanent" && e) throw new ApiError("bad_request", "常設のガチャに終了日時は付けられません");
+  return [i.name.trim(), i.description?.trim() || null, i.kind, i.imagePath || null, s, e, i.sortOrder ?? 0, i.published ?? false];
+}
+export async function createTheme(i: ThemeInput): Promise<string> {
+  await ensureStarter();
+  const id = "t-" + randomBytes(5).toString("hex");
+  await query(`insert into public.gacha_themes (name,description,kind,image_path,starts_at,ends_at,sort_order,published,id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [...themeArgs(i), id]);
+  return id;
+}
+export async function updateTheme(id: string, i: ThemeInput) {
+  if (id === "starter") throw nf("テーマ");
+  const r = await query(`update public.gacha_themes set name=$1,description=$2,kind=$3,image_path=$4,starts_at=$5,ends_at=$6,sort_order=$7,published=$8 where id=$9 returning id`, [...themeArgs(i), id]);
+  if (r.length === 0) throw nf("テーマ");
+}
+/** 引かれたことがあるテーマは削除できない（履歴・図鑑・持っているパーツを残すため）。非公開にしてもらう */
+export async function deleteTheme(id: string) {
+  if (id === "starter") throw nf("テーマ");
+  await withTx(async (tx) => {
+    const used = await tx.query(`select 1 from public.gacha_draw_history where theme_id=$1 union all select 1 from public.gacha_items i join public.gacha_parts p on p.id=i.part_id where p.theme_id=$1 limit 1`, [id]);
+    if (used.length > 0) throw new ApiError("conflict", "このテーマは引かれたことがあるので、削除できません。「非公開」にしてください");
+    await tx.query(`delete from public.gacha_parts where theme_id=$1`, [id]);
+    const r = await tx.query(`delete from public.gacha_themes where id=$1 returning id`, [id]);
+    if (r.length === 0) throw nf("テーマ");
+  });
+}
+
+// ---------- パーツ ----------
+export type PartInput = { themeId: string; name: string; description?: string | null; category: string; rarity: Rarity; imagePath?: string | null; inPool?: boolean };
+const LAYER: Record<string, number> = { back_hair: 10, cheek: 30, mouth: 40, eyes: 50, front_hair: 60, shoes: 65, onepiece: 70, top: 80, bottom: 90, hair_acc: 105, acc: 110 };
+function partArgs(i: PartInput) {
+  if (!imagePathOk(i.imagePath)) throw new ApiError("bad_request", "画像の指定が正しくありません");
+  if (!(i.category in LAYER)) throw new ApiError("bad_request", "カテゴリが正しくありません");
+  return [i.themeId, i.name.trim(), i.description?.trim() || null, i.category, i.rarity, i.imagePath || null, LAYER[i.category], i.inPool ?? true];
+}
+export async function createPart(i: PartInput): Promise<string> {
+  const th = await query<{ id: string }>(`select id from public.gacha_themes where id=$1 and id <> 'starter'`, [i.themeId]);
+  if (th.length === 0) throw nf("テーマ");
+  const id = `${i.themeId}-${randomBytes(4).toString("hex")}`.slice(0, 60);
+  const n = (await query<{ n: number }>(`select coalesce(max(sort_order),0)+1 as n from public.gacha_parts where theme_id=$1`, [i.themeId]))[0].n;
+  await query(`insert into public.gacha_parts (theme_id,name,description,category,rarity,image_path,layer_order,in_pool,id,sort_order) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [...partArgs(i), id, n]);
+  return id;
+}
+export async function updatePart(id: string, i: Omit<PartInput, "themeId">) {
+  const cur = await query<{ theme_id: string }>(`select theme_id from public.gacha_parts where id=$1 and theme_id <> 'starter'`, [id]);
+  if (cur.length === 0) throw nf("パーツ");
+  await query(`update public.gacha_parts set name=$2,description=$3,category=$4,rarity=$5,image_path=$6,layer_order=$7,in_pool=$8 where id=$1`, [id, ...partArgs({ ...i, themeId: cur[0].theme_id }).slice(1)]);
+}
+/** 誰かが持っている・引かれたことがあるパーツは削除できない。「出さない（排出対象から外す）」にしてもらう */
+export async function deletePart(id: string) {
+  await withTx(async (tx) => {
+    const used = await tx.query(`select 1 from public.gacha_items where part_id=$1 union all select 1 from public.gacha_draw_history where part_id=$1 union all select 1 from public.gacha_exchanges where give_part=$1 or want_part=$1 union all select 1 from public.gacha_secret_notices where part_id=$1 limit 1`, [id]);
+    if (used.length > 0) throw new ApiError("conflict", "このパーツは持っている人・引かれた記録があるので、削除できません。「排出する」をオフにしてください");
+    const r = await tx.query(`delete from public.gacha_parts where id=$1 and theme_id <> 'starter' returning id`, [id]);
+    if (r.length === 0) throw nf("パーツ");
+  });
+}
+
+// ---------- 確率 ----------
+export async function putRates(rates: Rates) {
+  if (!ratesValid(rates.normal) || !ratesValid(rates.guaranteed)) throw new ApiError("bad_request", "確率の合計が100％になるように入力してください");
+  await withTx(async (tx) => {
+    for (const slot of ["normal", "guaranteed"] as const)
+      for (const r of RARITIES)
+        await tx.query(`insert into public.gacha_rates (slot, rarity, percent) values ($1,$2,$3) on conflict (slot, rarity) do update set percent = excluded.percent`, [slot, r, rates[slot][r]]);
+  });
+}
+
+export { putSettings };
+export type { Settings };
+
+// ---------- イベント・記念日・誕生日のプレゼント ----------
+export type EventInput = { name: string; onDate: string; days: number; tickets: number; recurring: boolean; targetUser?: string | null; enabled?: boolean };
+async function checkTarget(t: string | null | undefined) {
+  if (!t) return null;
+  if ((await query(`select 1 from public.users where id=$1`, [t])).length === 0) throw new ApiError("bad_request", "対象の人が正しくありません");
+  return t;
+}
+export async function createEvent(i: EventInput): Promise<string> {
+  const r = await query<{ id: string }>(`insert into public.gacha_events (name,on_date,days,tickets,recurring,target_user,enabled) values ($1,$2,$3,$4,$5,$6,$7) returning id`,
+    [i.name.trim(), i.onDate, i.days, i.tickets, i.recurring, await checkTarget(i.targetUser), i.enabled ?? true]);
+  return r[0].id;
+}
+export async function updateEvent(id: string, i: EventInput) {
+  if (!UUID.test(id)) throw nf("イベント");
+  const r = await query(`update public.gacha_events set name=$2,on_date=$3,days=$4,tickets=$5,recurring=$6,target_user=$7,enabled=$8 where id=$1 returning id`,
+    [id, i.name.trim(), i.onDate, i.days, i.tickets, i.recurring, await checkTarget(i.targetUser), i.enabled ?? true]);
+  if (r.length === 0) throw nf("イベント");
+}
+export async function deleteEvent(id: string) {
+  if (!UUID.test(id)) throw nf("イベント");
+  const r = await query(`delete from public.gacha_events where id=$1 returning id`, [id]);
+  if (r.length === 0) throw nf("イベント");
+}
+
+type Ev = { id: string; name: string; on_date: string; days: number; tickets: number; recurring: boolean; target_user: string | null };
+/** 今日が受け取れる期間なら、その「回」の印（毎年くりかえすものは年ごと）を返す */
+export function activeKey(e: { onDate: string; days: number; recurring: boolean }, today: string): string | null {
+  const years = e.recurring ? [Number(today.slice(0, 4)) - 1, Number(today.slice(0, 4))] : [Number(e.onDate.slice(0, 4))];
+  for (const y of years) {
+    const start = e.recurring ? `${y}${e.onDate.slice(4)}` : e.onDate;
+    const s = new Date(`${start}T00:00:00Z`);
+    const startStr = s.toISOString().slice(0, 10);
+    if (today >= startStr && today <= addDays(startStr, e.days - 1)) return String(y);
+  }
+  return null;
+}
+export async function availableEvents(q: Pick<Tx, "query">, userId: string, now = new Date()) {
+  const today = jstToday(now);
+  const rows = await q.query<Ev>(`select id, name, to_char(on_date,'YYYY-MM-DD') as on_date, days, tickets, recurring, target_user from public.gacha_events where enabled and (target_user is null or target_user=$1)`, [userId]);
+  const out: { id: string; name: string; tickets: number; key: string }[] = [];
+  for (const e of rows) {
+    const key = activeKey({ onDate: e.on_date, days: e.days, recurring: e.recurring }, today);
+    if (!key) continue;
+    if ((await q.query(`select 1 from public.gacha_ledger where user_id=$1 and ref=$2`, [userId, `event:${e.id}:${key}`])).length > 0) continue;
+    out.push({ id: e.id, name: e.name, tickets: e.tickets, key });
+  }
+  return out;
+}
+export async function claimEvent(userId: string, id: string, now = new Date()): Promise<{ tickets: number; balance: number }> {
+  if (!UUID.test(id)) throw nf("イベント");
+  return withTx(async (tx) => {
+    await tx.query(`insert into public.gacha_wallets (user_id) values ($1) on conflict do nothing`, [userId]);
+    const w = (await tx.query<{ tickets: number }>(`select tickets from public.gacha_wallets where user_id=$1 for update`, [userId]))[0];
+    const ev = (await availableEvents(tx, userId, now)).find((e) => e.id === id);
+    if (!ev) throw new ApiError("conflict", "このプレゼントは、いま受け取れません（期間外か、受け取り済みです）");
+    const bal = w.tickets + ev.tickets;
+    const ins = await tx.query(`insert into public.gacha_ledger (user_id, delta, balance_after, reason, ref) values ($1,$2,$3,'event',$4) on conflict do nothing returning id`, [userId, ev.tickets, bal, `event:${ev.id}:${ev.key}`]);
+    if (ins.length === 0) throw new ApiError("conflict", "このプレゼントは、もう受け取っています");
+    await tx.query(`update public.gacha_wallets set tickets=$2, updated_at=now() where user_id=$1`, [userId, bal]);
+    return { tickets: ev.tickets, balance: bal };
+  });
+}

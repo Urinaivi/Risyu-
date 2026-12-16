@@ -1,0 +1,121 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { addDays, jstToday } from "@/lib/date";
+import { activeKey } from "@/server/gacha/admin";
+import { bootstrap, type Harness } from "./harness";
+
+let h: Harness;
+beforeAll(async () => { h = await bootstrap(); await h.call(h.me, "GET", "/api/gacha/home"); });
+afterAll(async () => { await h.close(); });
+
+const png = (w: number, hgt: number) => {
+  const b = Buffer.alloc(200, 1); b.writeUInt32BE(0x89504e47, 0); b.writeUInt32BE(w, 16); b.writeUInt32BE(hgt, 20); return b.toString("base64");
+};
+const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(200, 2)]).toString("base64");
+const today = jstToday();
+const A = (u: any, m: string, p: string, b?: any) => h.call(u, m, p, b);
+const theme = (o: any = {}) => ({ name: "テスト", kind: "permanent", startsAt: "2026-01-01T00:00:00+09:00", published: true, ...o });
+
+describe("管理画面（りなだけ）", () => {
+  it("管理者以外は、一覧も変更もできない", async () => {
+    expect((await A(h.partner, "GET", "/api/gacha/admin/overview")).status).toBe(403);
+    expect((await A(h.partner, "POST", "/api/gacha/admin/themes", theme())).status).toBe(403);
+    expect((await A(h.partner, "PUT", "/api/gacha/admin/rates", {})).status).toBe(403);
+    expect((await A(h.partner, "POST", "/api/gacha/admin/images", { mime: "image/png", kind: "part", data: png(64, 96) })).status).toBe(403);
+    expect((await A(h.me, "GET", "/api/gacha/home")).body.isAdmin).toBe(true);
+    expect((await A(h.partner, "GET", "/api/gacha/home")).body.isAdmin).toBe(false);
+  });
+  it("テーマを追加・編集・公開／非公開でき、非公開は一覧に出ない。常設に終了日は付けられない", async () => {
+    const c = await A(h.me, "POST", "/api/gacha/admin/themes", theme({ name: "新テーマ", published: false }));
+    expect(c.status).toBe(201);
+    const id = c.body.id;
+    expect((await A(h.partner, "GET", "/api/gacha/home")).body.themes.map((t: any) => t.id)).not.toContain(id);
+    expect((await A(h.me, "PATCH", `/api/gacha/admin/themes/${id}`, theme({ name: "新テーマ", published: true }))).status).toBe(200);
+    expect((await A(h.partner, "GET", "/api/gacha/home")).body.themes.map((t: any) => t.id)).toContain(id);
+    expect((await A(h.me, "POST", "/api/gacha/admin/themes", theme({ endsAt: "2027-01-01T00:00:00+09:00" }))).status).toBe(400);
+    expect((await A(h.me, "POST", "/api/gacha/admin/themes", theme({ kind: "event", startsAt: "2027-01-02T00:00:00+09:00", endsAt: "2027-01-01T00:00:00+09:00" }))).status).toBe(400);
+    expect((await A(h.me, "PATCH", "/api/gacha/admin/themes/starter", theme())).status).toBe(404);
+  });
+  it("パーツを追加して引ける。引かれたパーツ・テーマは削除できず、未使用なら削除できる", async () => {
+    const t = (await A(h.me, "POST", "/api/gacha/admin/themes", theme({ name: "ためし" }))).body.id;
+    const mk = async (rarity: string, cat = "acc") => (await A(h.me, "POST", "/api/gacha/admin/parts", { themeId: t, name: "パーツ" + rarity, category: cat, rarity })).body.id;
+    const [n, r, sr, ssr] = [await mk("N"), await mk("R"), await mk("SR"), await mk("SSR")];
+    await h.q(`insert into public.gacha_wallets (user_id,tickets) values ($1,5000) on conflict (user_id) do update set tickets=5000`, [h.me.id]);
+    const d = await A(h.me, "POST", "/api/gacha/draw", { themeId: t, count: 10, requestId: randomUUID() });
+    expect(d.status).toBe(200);
+    const got = d.body.pulls[0].partId;
+    expect([n, r, sr, ssr]).toContain(got);
+    expect((await A(h.me, "DELETE", `/api/gacha/admin/parts/${got}`)).status).toBe(409);
+    expect((await A(h.me, "DELETE", `/api/gacha/admin/themes/${t}`)).status).toBe(409);
+    // 排出対象から外すと出なくなる
+    const other = [n, r, sr, ssr].filter((x) => x !== got)[0];
+    expect((await A(h.me, "PATCH", `/api/gacha/admin/parts/${other}`, { themeId: t, name: "外す", category: "acc", rarity: "N", inPool: false })).status).toBe(200);
+    const t2 = (await A(h.me, "POST", "/api/gacha/admin/themes", theme({ name: "消す" }))).body.id;
+    await mk2(t2);
+    expect((await A(h.me, "DELETE", `/api/gacha/admin/themes/${t2}`)).status).toBe(200);
+    async function mk2(th: string) { await A(h.me, "POST", "/api/gacha/admin/parts", { themeId: th, name: "x", category: "acc", rarity: "N" }); }
+  });
+  it("確率は合計100％でないと保存できない。保存した確率で抽選される", async () => {
+    const ov = (await A(h.me, "GET", "/api/gacha/admin/overview")).body;
+    expect((await A(h.me, "PUT", "/api/gacha/admin/rates", { ...ov.rates, normal: { ...ov.rates.normal, N: 61 } })).status).toBe(400);
+    const only = (rar: string) => Object.fromEntries(["N", "R", "SR", "SSR", "SECRET"].map((k) => [k, k === rar ? 100 : 0]));
+    expect((await A(h.me, "PUT", "/api/gacha/admin/rates", { normal: only("SR"), guaranteed: only("SR") })).status).toBe(200);
+    await h.q(`update public.gacha_wallets set tickets=5000, pity=0 where user_id=$1`, [h.me.id]);
+    const d = await A(h.me, "POST", "/api/gacha/draw", { themeId: "fantasy", count: 10, requestId: randomUUID() });
+    expect(d.body.pulls.every((p: any) => p.rarity === "SR")).toBe(true);
+  });
+});
+
+describe("画像の登録", () => {
+  it("パーツは64×96の透過PNGだけ。テーマ画像はJPEG/PNG。形式違い・大きすぎはだめ。登録した画像はログイン中だけ見られる", async () => {
+    const up = (b: any) => A(h.me, "POST", "/api/gacha/admin/images", b);
+    expect((await up({ mime: "image/png", kind: "part", data: png(64, 96) })).status).toBe(201);
+    expect((await up({ mime: "image/png", kind: "part", data: png(100, 100) })).status).toBe(400);
+    expect((await up({ mime: "image/jpeg", kind: "part", data: jpg })).status).toBe(400);
+    expect((await up({ mime: "image/png", kind: "theme", data: jpg })).status).toBe(400);
+    const t = await up({ mime: "image/jpeg", kind: "theme", data: jpg });
+    expect(t.status).toBe(201);
+    const path = t.body.path as string;
+    const got = await h.call(h.partner, "GET", path);
+    expect(got.status).toBe(200);
+    expect(got.headers.get("content-type")).toBe("image/jpeg");
+    expect((await h.call(h.partner, "GET", path, undefined, { noCookie: true })).status).toBe(401);
+    const th = await A(h.me, "POST", "/api/gacha/admin/themes", theme({ name: "画像つき", imagePath: path }));
+    expect(th.status).toBe(201);
+    expect((await A(h.me, "POST", "/api/gacha/admin/themes", theme({ imagePath: "https://evil.example/x.png" }))).status).toBe(400);
+  });
+});
+
+describe("イベント・記念日・誕生日のプレゼント", () => {
+  it("期間の判定：毎年くりかえし／年またぎ／1回きり", () => {
+    expect(activeKey({ onDate: "2020-09-28", days: 1, recurring: true }, "2026-09-28")).toBe("2026");
+    expect(activeKey({ onDate: "2020-09-28", days: 1, recurring: true }, "2026-09-29")).toBeNull();
+    expect(activeKey({ onDate: "2020-12-30", days: 5, recurring: true }, "2027-01-02")).toBe("2026");
+    expect(activeKey({ onDate: "2026-12-25", days: 3, recurring: false }, "2026-12-27")).toBe("2026");
+    expect(activeKey({ onDate: "2026-12-25", days: 3, recurring: false }, "2027-12-26")).toBeNull();
+  });
+  it("期間内に1回だけ受け取れる。誕生日は本人だけ。管理者以外は作れない", async () => {
+    const body = (o: any) => ({ name: "クリスマス", onDate: today, days: 1, tickets: 200, recurring: false, ...o });
+    expect((await A(h.partner, "POST", "/api/gacha/admin/events", body({}))).status).toBe(403);
+    const ev = (await A(h.me, "POST", "/api/gacha/admin/events", body({}))).body.id;
+    const bd = (await A(h.me, "POST", "/api/gacha/admin/events", body({ name: "しゅとの誕生日", recurring: true, targetUser: h.partner.id, tickets: 500 }))).body.id;
+    const past = (await A(h.me, "POST", "/api/gacha/admin/events", body({ name: "昨日", onDate: addDays(today, -3) }))).body.id;
+    const meHome = (await A(h.me, "GET", "/api/gacha/home")).body;
+    expect(meHome.events.map((e: any) => e.name)).toEqual(["クリスマス"]);
+    const kare = (await A(h.partner, "GET", "/api/gacha/home")).body;
+    expect(kare.events.map((e: any) => e.name).sort()).toEqual(["しゅとの誕生日", "クリスマス"].sort());
+    expect((await A(h.me, "POST", `/api/gacha/events/${bd}/claim`, {})).status).toBe(409);   // 本人以外は受け取れない
+    expect((await A(h.me, "POST", `/api/gacha/events/${past}/claim`, {})).status).toBe(409);   // 期間外
+    const before = (await h.q(`select coalesce((select tickets from public.gacha_wallets where user_id=$1),0) t`, [h.me.id]))[0].t;
+    const [a, b] = await Promise.all([A(h.me, "POST", `/api/gacha/events/${ev}/claim`, {}), A(h.me, "POST", `/api/gacha/events/${ev}/claim`, {})]);
+    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    expect((await h.q(`select tickets from public.gacha_wallets where user_id=$1`, [h.me.id]))[0].tickets).toBe(before + 200);
+    expect((await A(h.partner, "POST", `/api/gacha/events/${bd}/claim`, {})).status).toBe(200);
+    expect((await A(h.partner, "POST", `/api/gacha/events/${bd}/claim`, {})).status).toBe(409);
+    // 編集で金額を変えても、受け取り済みのものは再受け取りできない
+    await A(h.me, "PATCH", `/api/gacha/admin/events/${ev}`, body({ tickets: 999 }));
+    expect((await A(h.me, "POST", `/api/gacha/events/${ev}/claim`, {})).status).toBe(409);
+    expect((await A(h.me, "DELETE", `/api/gacha/admin/events/${past}`)).status).toBe(200);
+  });
+});

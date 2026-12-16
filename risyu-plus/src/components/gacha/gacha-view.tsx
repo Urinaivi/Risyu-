@@ -1,3 +1,4 @@
+/* eslint-disable @next/next/no-img-element */
 "use client";
 import { useCallback, useRef, useState } from "react";
 import { Button, Card, ErrorText, Modal } from "@/components/ui";
@@ -9,7 +10,7 @@ import Link from "next/link";
 
 type Theme = { id: string; name: string; description: string | null; kind: "event" | "permanent"; imagePath: string | null; endsAt: string | null; open: boolean; ended: boolean; owned: number; total: number };
 type Quest = { id: "points" | "draw" | "write"; label: string; done: boolean; claimed: boolean };
-type HomeData = { tickets: number; pity: number; pityLimit: number; prices: { single: number; ten: number }; streak: number; themes: Theme[]; quests: Quest[]; allClaimed: boolean; allBonusGranted: boolean };
+type HomeData = { isAdmin: boolean; events: { id: string; name: string; tickets: number }[]; tickets: number; pity: number; pityLimit: number; prices: { single: number; ten: number }; streak: number; themes: Theme[]; quests: Quest[]; allClaimed: boolean; allBonusGranted: boolean };
 type Rarity = "N" | "R" | "SR" | "SSR" | "SECRET";
 type Pull = { partId: string; name: string; rarity: Rarity; imagePath: string | null; isNew: boolean; guarantee: string; refund: number };
 type Result = { count: 1 | 10; cost: number; refund: number; pulls: Pull[]; balance: number };
@@ -34,7 +35,6 @@ const jstDateTime = (iso: string) => new Date(iso).toLocaleString("ja-JP", { tim
 
 function PartImg({ src, size = 64 }: { src: string | null; size?: number }) {
   // 仮の絵は小さいので、にじませずにくっきり拡大する
-  // eslint-disable-next-line @next/next/no-img-element
   return src ? <img src={src} alt="" width={size} height={size} style={{ imageRendering: "pixelated", objectFit: "contain", width: size, height: size }} /> : <span style={{ width: size, height: size }} />;
 }
 
@@ -100,7 +100,6 @@ export function GachaView() {
       <Card>
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/gacha/ticket.png" alt="" width={48} height={32} />
             <div>
               <p className="text-xs text-muted">ガチャチケット</p>
@@ -120,6 +119,16 @@ export function GachaView() {
           <Link key={l.href} href={l.href} className="flex min-h-11 items-center justify-center rounded-full bg-accent-soft text-xs font-bold text-primary">{l.label}</Link>
         ))}
       </nav>
+
+      {data.isAdmin && <Link href="/gacha/admin" className="text-center text-sm text-accent-strong underline">ガチャの管理（りなだけ）</Link>}
+      {data.events.map((e) => (
+        <Card key={e.id}>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm font-bold">🎁 {e.name}のプレゼント（＋{e.tickets.toLocaleString("ja-JP")}）</p>
+            <button type="button" className="btn btn-sm rounded-full bg-accent px-3 py-1 text-xs font-bold text-white" onClick={async () => { const r = await callApi("POST", `/api/gacha/events/${e.id}/claim`, {}); if (!r.ok) setError(r.message); void load(); }}>受け取る</button>
+          </div>
+        </Card>
+      ))}
 
       <Card title="今日のクエスト">
         <ul className="flex flex-col gap-2">
@@ -145,6 +154,7 @@ export function GachaView() {
       {themes.length === 0 && <p className="py-6 text-center text-sm text-muted">{showEnded ? "終了したガチャはありません" : "いま開催中のガチャはありません"}</p>}
       {themes.map((t) => (
         <Card key={t.id}>
+          {t.imagePath && <img src={t.imagePath} alt="" className="mb-2 max-h-40 w-full rounded-2xl object-cover" />}
           <div className="flex items-start justify-between gap-2">
             <div>
               <h2 className="text-base font-bold text-primary">{t.name}</h2>

@@ -44,6 +44,7 @@ export const TABLES: TableDef[] = [
   { name: "points_ledger", modes: BOTH },
   { name: "gacha_wallets", modes: BOTH },
   { name: "gacha_ledger", modes: BOTH },
+  { name: "gacha_images", modes: FULL },
   { name: "gacha_themes", modes: BOTH },
   { name: "gacha_parts", modes: BOTH },
   { name: "gacha_rates", modes: BOTH },
@@ -57,6 +58,7 @@ export const TABLES: TableDef[] = [
   { name: "gacha_albums", modes: FULL },
   { name: "gacha_exchanges", modes: BOTH },
   { name: "gacha_secret_notices", modes: BOTH },
+  { name: "gacha_events", modes: BOTH },
 ];
 
 // 一時的な情報なので、どのバックアップにも入れない（ログイン状態・試行回数・二重送信防止の記録）
