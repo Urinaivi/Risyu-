@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { Actor, useActor } from "./actor";
 import { RescueBanner, useAvatars, useRescue } from "./avatar-data";
 import { canPeek, canRoam, screenOf } from "@/lib/gacha/behavior";
+import type { Layer } from "@/lib/gacha/avatar";
 
 const HIDDEN = ["/home", "/gacha/dress", "/gacha/admin", "/gacha/exchange"];
 
@@ -21,7 +22,19 @@ export function CornerAvatar() {
   return <Inner key={me.userId} layers={me.layers} tier={me.motion ?? 0} rescue={me.rescue} screen={screenOf(path)} reload={load} />;
 }
 
-function Inner({ layers, tier, rescue: r0, screen, reload }: { layers: string[]; tier: number; rescue: { strokes: number; target: number } | null | undefined; screen: ReturnType<typeof screenOf>; reload: () => void }) {
+function Inner({
+  layers,
+  tier,
+  rescue: r0,
+  screen,
+  reload,
+}: {
+  layers: Layer[];
+  tier: number;
+  rescue: { strokes: number; target: number } | null | undefined;
+  screen: ReturnType<typeof screenOf>;
+  reload: () => void;
+}) {
   const { rescue, restored, report } = useRescue(r0, reload);
   const roam = canRoam(tier);
   const fixed = canPeek(tier);
