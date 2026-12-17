@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { MAX_LINES, MAX_QTY, SALE_PRICE } from "../../lib/gacha/trade";
+import { MAX_LINES, MAX_QTY } from "../../lib/gacha/trade";
 import { query, withTx, type Tx } from "../db";
 import { ApiError } from "../errors";
 import { notifyUsers } from "../push/service";
 import { allParts, ensureStarter, holdings, type PartView } from "./avatar";
-import { grant, lockWallet } from "./service";
+import { getSettings, grant, lockWallet } from "./service";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LOCK = `select pg_advisory_xact_lock(hashtextextended('gacha:exchange', 0))`;   // 売却・交換・装備は、この鍵で順番に処理する
@@ -53,11 +53,12 @@ export async function sellItems(userId: string, input: Line[], opts: { dryRun?: 
       return { dryRun: false, lines: ls, total: ls.reduce((a, l) => a + l.total, 0), balance: w.tickets, batchId };
     }
     const hold = await holdings(tx, userId);
+    const price = (await getSettings(tx)).salePrices;
     const out: SaleLine[] = lines.map((l) => {
       const p = parts.get(l.partId); const h = hold.get(l.partId);
       if (!p || !h) throw new ApiError("not_found", "持っていないアイテムは売れません");
       if (l.qty > h.free) throw new ApiError("conflict", `「${p.name}」は、売れる数が足りません（売れるのは ${h.free}個。装備中・交換中の分は売れません）`);
-      const unit = SALE_PRICE[p.rarity];
+      const unit = price[p.rarity];
       return { partId: p.id, name: p.name, rarity: p.rarity, qty: l.qty, unit, total: unit * l.qty };
     });
     const total = out.reduce((a, l) => a + l.total, 0);

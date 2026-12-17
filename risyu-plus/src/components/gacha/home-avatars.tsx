@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { callApi } from "@/lib/api-client";
-import { CANVAS_H, type Layer } from "@/lib/gacha/avatar";
+import { CANVAS_H, CANVAS_W, type Layer } from "@/lib/gacha/avatar";
 import { LoginBonus } from "./login-bonus";
 import { Actor, useActor, type Cue } from "./actor";
 import { RescueBanner, useAvatars, useRescue } from "./avatar-data";
@@ -57,7 +57,14 @@ export function Stage({ me, partner, tier, scale, onStrokes }: { me: Layer[]; pa
     <div className="relative overflow-hidden rounded-[1.75rem] border-[3px] border-[#f4a9c6] bg-gradient-to-b from-white via-[#fff4f9] to-[#ffe6f1] shadow-[0_4px_0_#f4a9c6]">
       <div className="relative mx-auto w-full" style={{ height: CANVAS_H * scale + 34 }}>
         <span aria-hidden className="pointer-events-none absolute inset-x-[-10%] bottom-0 h-16 rounded-[50%] bg-white/90" />
-        <div className="absolute inset-x-3 bottom-5 top-4">
+        <div className="absolute inset-x-3 bottom-5 top-4"
+          onClick={(e) => {
+            // 何もない所をタップすると、自分のアバターがそこへ歩く（歩ける段階のときだけ）
+            if (e.target !== e.currentTarget || !roam) return;
+            const r = e.currentTarget.getBoundingClientRect(); const W = CANVAS_W * scale;
+            if (r.width <= W) return;
+            a.perform("walk", (e.clientX - r.left - W / 2) / (r.width - W));
+          }}>
           <Actor layers={me} scale={scale} label="あなたのアバター" actor={a} tier={tier} />
           {partner && <Actor layers={partner} scale={scale} label="相手のアバター" actor={b} tier={tier} />}
         </div>

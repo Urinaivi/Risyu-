@@ -141,3 +141,30 @@ describe("パーツの位置・初期パーツの編集", () => {
     expect((await A(h.partner, "PATCH", "/api/gacha/admin/parts/starter-front", { themeId: "starter", name: "x", category: "front_hair", rarity: "N" })).status).toBe(403);
   });
 });
+
+describe("売却価格の変更・単独オーラ", () => {
+  it("売却価格を変えると、図鑑の価格に反映される。範囲外はだめ。相手（管理者ではない）は変えられない", async () => {
+    const cur = (await A(h.me, "GET", "/api/gacha/admin/settings")).body.settings;
+    expect(cur.salePrices).toEqual({ N: 5, R: 10, SR: 20, SSR: 50, SECRET: 100 });
+    expect((await A(h.partner, "PUT", "/api/gacha/admin/settings", { ...cur, salePrices: { ...cur.salePrices, N: 9 } })).status).toBe(403);
+    expect((await A(h.me, "PUT", "/api/gacha/admin/settings", { ...cur, salePrices: { ...cur.salePrices, N: -1 } })).status).toBe(400);
+    expect((await A(h.me, "PUT", "/api/gacha/admin/settings", { ...cur, salePrices: { ...cur.salePrices, N: 1.5 } })).status).toBe(400);
+    expect((await A(h.me, "PUT", "/api/gacha/admin/settings", { ...cur, salePrices: { ...cur.salePrices, N: 7, SECRET: 250 } })).status).toBe(200);
+    const dex = (await h.call(h.me, "GET", "/api/gacha/dex")).body.parts;
+    expect(dex.find((p: any) => p.rarity === "N").price).toBe(7);
+    expect(dex.find((p: any) => p.rarity === "SECRET").price).toBe(250);
+    await A(h.me, "PUT", "/api/gacha/admin/settings", cur);
+  });
+  it("単独のオーラは、ほかのオーラと一緒に着られない（印はパーツごとに保存される）", async () => {
+    const t = (await A(h.me, "POST", "/api/gacha/admin/themes", theme({ name: "オーラ" }))).body.id;
+    const mk = async (name: string, auraSolo: boolean) => (await A(h.me, "POST", "/api/gacha/admin/parts", { themeId: t, name, category: "aura", rarity: "N", auraSolo })).body.id;
+    const [a1, a2, s1] = [await mk("オーラ1", false), await mk("オーラ2", false), await mk("単独オーラ", true)];
+    expect((await h.q(`select aura_solo from public.gacha_parts where id=$1`, [s1]))[0].aura_solo).toBe(true);
+    for (const id of [a1, a2, s1]) await h.q(`insert into public.gacha_items (user_id, part_id, count) values ($1,$2,1) on conflict (user_id, part_id) do nothing`, [h.me.id, id]);
+    const save = (items: string[]) => h.call(h.me, "PUT", "/api/gacha/avatar", { equipment: { items } });
+    expect((await save([a1, a2])).status).toBe(200);
+    expect((await save([a1, s1])).status).toBe(400);
+    expect((await save([s1])).status).toBe(200);
+    await save([]);
+  });
+});

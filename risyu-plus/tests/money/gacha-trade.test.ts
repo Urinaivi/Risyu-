@@ -110,7 +110,6 @@ describe("二人間の交換", () => {
     expect((await ex(h.me, [{ partId: "fantasy-0", qty: 2 }], [{ partId: "fantasy-3", qty: 1 }])).status).toBe(409);
     expect((await ex(h.partner, [{ partId: "fantasy-2", qty: 1 }], [{ partId: "fantasy-0", qty: 1 }])).status).toBe(409);   // 相手側の押さえ（want側）
     expect((await sell(h.partner, [{ partId: "fantasy-2", qty: 1 }])).status).toBe(409);
-    const cat = (await h.q(`select category from public.gacha_parts where id='fantasy-1'`))[0].category;
     const eq = { items: ["fantasy-1"] };
     expect((await h.call(h.me, "PUT", "/api/gacha/avatar", { equipment: eq })).status).toBe(409);    // 全部交換中 → 装備できない
   });

@@ -54,6 +54,7 @@ const SettingsBody = z.object({
   milestones: z.record(z.string(), z.number().int()),
   questReward: z.number().int().min(0).max(100000),
   questAllBonus: z.number().int().min(0).max(100000),
+  salePrices: z.object({ N: z.number().int().min(0).max(100000), R: z.number().int().min(0).max(100000), SR: z.number().int().min(0).max(100000), SSR: z.number().int().min(0).max(100000), SECRET: z.number().int().min(0).max(100000) }),
 });
 export const gachaSettingsGetHandler = api(async (req) => {
   await requireSession(req, { admin: true });
@@ -90,6 +91,14 @@ export const gachaAvatarSaveHandler = api(async (req) => {
     name: z.string().max(12, "アバターの名前は12文字以内にしてください").nullable().optional(),
   }));
   return json(await av.saveAvatar(s.user.id, b));
+});
+export const gachaDraftHandler = (method: "PUT" | "DELETE") => api(async (req) => {
+  const s = await requireSession(req, { write: true });
+  if (method === "PUT") {
+    const b = await readJson(req, z.object({ items: z.array(z.string().max(60)).max(40), base: z.array(z.string().max(60)).max(40) }));
+    await av.putDraft(s.user.id, b.items, b.base);
+  } else await av.clearDraft(s.user.id);
+  return json({ ok: true });
 });
 export const gachaOutfitCreateHandler = api(async (req) => {
   const s = await requireSession(req, { write: true });
@@ -182,7 +191,7 @@ const ThemeBody = z.object({
   imagePath: ImgPath, startsAt: z.string().min(8).max(40), endsAt: z.string().max(40).nullable().optional(),
   sortOrder: z.number().int().min(-1000).max(1000).optional(), published: z.boolean().optional(),
 });
-const PartBody = z.object({ themeId: z.string().min(1).max(40), name: Txt("パーツ名", 40), description: z.string().max(200).nullable().optional(), category: Cat, rarity: Rarity, imagePath: ImgPath, inPool: z.boolean().optional(),
+const PartBody = z.object({ themeId: z.string().min(1).max(40), name: Txt("パーツ名", 40), description: z.string().max(200).nullable().optional(), category: Cat, rarity: Rarity, imagePath: ImgPath, inPool: z.boolean().optional(), auraSolo: z.boolean().optional(),
   placement: z.object({ x: z.number().int().min(-400).max(600), y: z.number().int().min(-400).max(600), w: z.number().int().min(1).max(800), h: z.number().int().min(1).max(800), rot: z.number().int().min(-360).max(360) }).nullable().optional() });
 const RateTable = z.object({ N: z.number(), R: z.number(), SR: z.number(), SSR: z.number(), SECRET: z.number() });
 const EventBody = z.object({

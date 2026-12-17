@@ -137,6 +137,7 @@ export async function bootstrap(): Promise<Harness> {
     if (path === "/api/gacha/avatars") return gacha.gachaAvatarsHandler;
     if (path === "/api/gacha/dress") return gacha.gachaDressHandler;
     if (path === "/api/gacha/avatar") return gacha.gachaAvatarSaveHandler;
+    if (path === "/api/gacha/dress-draft") return method === "PUT" ? gacha.gachaDraftHandler("PUT") : gacha.gachaDraftHandler("DELETE");
     if (path === "/api/gacha/outfits") return gacha.gachaOutfitCreateHandler;
     if (path === "/api/gacha/outfits/reorder") return gacha.gachaOutfitReorderHandler;
     if (/^\/api\/gacha\/outfits\/[^/]+$/.test(path)) return method === "PATCH" ? gacha.gachaOutfitPatchHandler : gacha.gachaOutfitDeleteHandler;

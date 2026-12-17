@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Button, ConfirmButton, ErrorText, Modal, inputClass } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
 import {
@@ -12,7 +12,7 @@ import { AvatarStack } from "./avatar-stack";
 
 type Part = PartLite & { name: string; rarity: Rarity; count?: number };
 type Outfit = { id: string; name: string; equipment: Equipment };
-type Dress = { avatarName: string | null; equipment: Equipment; defaultEquipment: Equipment; owned: Part[]; outfits: Outfit[] };
+type Dress = { draft: { items: string[]; base: string[] } | null; avatarName: string | null; equipment: Equipment; defaultEquipment: Equipment; owned: Part[]; outfits: Outfit[] };
 const CATS = DRESS_TABS;
 const RC: Record<Rarity, string> = { N: "text-muted", R: "text-sky-600", SR: "text-fuchsia-600", SSR: "text-amber-600", SECRET: "text-violet-600" };
 
@@ -31,6 +31,7 @@ function Inner() {
   const [outfitsOpen, setOutfitsOpen] = useState(false);
   const [outfitName, setOutfitName] = useState("");
   const [leave, setLeave] = useState<string | null>(null);
+  const hasDraft = useRef(false);   // サーバーに下書きがあるか
 
   useEffect(() => {
     let alive = true;
@@ -46,7 +47,15 @@ function Inner() {
         if (tp && !isEquipped(start, tp.id)) start = toggleItem(start, tp, (id) => (r.data.owned.find((o) => o.id === id) ?? (id === tp!.id ? tp! : undefined))).eq;
         if (tp) setCat(tp.category);
       }
+      let restored = false;
+      if (!tp) {
+        const dr = r.data.draft;
+        const ownedIds = new Set(r.data.owned.map((p) => p.id));
+        if (dr && JSON.stringify(dr.base) === JSON.stringify(r.data.equipment.items) && dr.items.every((id) => ownedIds.has(id)) && JSON.stringify(dr.items) !== JSON.stringify(dr.base)) { start = { items: dr.items }; restored = true; hasDraft.current = true; }
+        else if (dr) void callApi("DELETE", "/api/gacha/dress-draft");
+      }
       if (!alive) return;
+      if (restored) setMsg("前回の着替えの途中を復元しました（保存はまだです）");
       setTryPart(tp); setData(r.data); setEq(start); setName(r.data.avatarName ?? "");
     })();
     return () => { alive = false; };
@@ -65,6 +74,18 @@ function Inner() {
   const nameDirty = !!data && name.trim() !== (data.avatarName ?? "");
   const unowned = eq ? equippedIds(eq).filter((id) => !owned.has(id)) : [];
   const guard = dirty || nameDirty;
+
+  // 着替えの途中を下書きとして残す（保存したら・元に戻したら消える）
+  useEffect(() => {
+    if (!eq || !savedEq || tryId) return;
+    const same = JSON.stringify(eq.items) === JSON.stringify(savedEq.items);
+    if (same && !hasDraft.current) return;
+    const t = setTimeout(() => {
+      if (same) { hasDraft.current = false; void callApi("DELETE", "/api/gacha/dress-draft"); }
+      else { hasDraft.current = true; void callApi("PUT", "/api/gacha/dress-draft", { items: eq.items, base: savedEq.items }); }
+    }, 800);
+    return () => clearTimeout(t);
+  }, [eq, savedEq, tryId]);
 
   // 保存しないまま画面を離れそうなとき、確認を出す（アプリ内のリンク・更新・閉じる）
   useEffect(() => {

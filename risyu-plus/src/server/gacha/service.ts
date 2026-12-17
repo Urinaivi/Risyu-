@@ -14,17 +14,17 @@ export const HISTORY_LIMIT = 100;
 // ---------- 設定（ログインボーナス・クエスト） ----------
 export type Settings = {
   loginBase: number; loginStep: number; loginStepMax: number; milestones: Record<string, number>;
-  questReward: number; questAllBonus: number;
+  questReward: number; questAllBonus: number; salePrices: Record<Rarity, number>;
 };
 export const DEFAULT_SETTINGS: Settings = {
   loginBase: 50, loginStep: 5, loginStepMax: 6,
   milestones: { "3": 100, "7": 300, "14": 500, "30": 1000, "100": 3000, "365": 10000 },
-  questReward: 30, questAllBonus: 60,
+  questReward: 30, questAllBonus: 60, salePrices: { N: 5, R: 10, SR: 20, SSR: 50, SECRET: 100 },
 };
-type SettingsRow = { login_base: number; login_step: number; login_step_max: number; milestones: Record<string, number>; quest_reward: number; quest_all_bonus: number };
+type SettingsRow = { login_base: number; login_step: number; login_step_max: number; milestones: Record<string, number>; quest_reward: number; quest_all_bonus: number; sale_prices: Record<Rarity, number> };
 const settingsOf = (r: SettingsRow): Settings => ({
   loginBase: r.login_base, loginStep: r.login_step, loginStepMax: r.login_step_max, milestones: r.milestones,
-  questReward: r.quest_reward, questAllBonus: r.quest_all_bonus,
+  questReward: r.quest_reward, questAllBonus: r.quest_all_bonus, salePrices: r.sale_prices,
 });
 
 /** 最初に1回だけ、初期のテーマ・パーツ・確率・設定を入れる（あとで管理者が消しても入れ直さない） */
@@ -66,12 +66,13 @@ export async function getSettings(q: Pick<Tx, "query"> = { query }): Promise<Set
 
 export async function putSettings(s: Settings): Promise<Settings> {
   await ensureSeed();
+  for (const r of RARITIES) if (!Number.isInteger(s.salePrices[r]) || s.salePrices[r] < 0 || s.salePrices[r] > 100000) throw new ApiError("bad_request", "売却価格は0〜100000の整数にしてください");
   for (const [k, v] of Object.entries(s.milestones)) {
     if (!/^[1-9][0-9]{0,3}$/.test(k) || !Number.isInteger(v) || v < 1 || v > 1_000_000) throw new ApiError("bad_request", "マイルストーンの日数とチケット数を確かめてください");
   }
   const r = await query<SettingsRow>(
-    `update public.gacha_settings set login_base=$1, login_step=$2, login_step_max=$3, milestones=$4, quest_reward=$5, quest_all_bonus=$6 returning *`,
-    [s.loginBase, s.loginStep, s.loginStepMax, JSON.stringify(s.milestones), s.questReward, s.questAllBonus],
+    `update public.gacha_settings set login_base=$1, login_step=$2, login_step_max=$3, milestones=$4, quest_reward=$5, quest_all_bonus=$6, sale_prices=$7 returning *`,
+    [s.loginBase, s.loginStep, s.loginStepMax, JSON.stringify(s.milestones), s.questReward, s.questAllBonus, JSON.stringify(s.salePrices)],
   );
   return settingsOf(r[0]);
 }

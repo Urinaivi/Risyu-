@@ -41,8 +41,8 @@ export async function adminOverview() {
   await ensureStarter();
   const themes = await query<{ id: string; name: string; description: string | null; kind: string; image_path: string | null; starts_at: Date; ends_at: Date | null; sort_order: number; published: boolean }>(
     `select * from public.gacha_themes where id <> 'starter' order by sort_order, id`);
-  const parts = await query<{ id: string; theme_id: string; name: string; description: string | null; category: string; rarity: string; image_path: string | null; in_pool: boolean; px: number | null; py: number | null; pw: number | null; ph: number | null; prot: number | null; owned: number }>(
-    `select p.id, p.theme_id, p.name, p.description, p.category, p.rarity, p.image_path, p.in_pool, p.px, p.py, p.pw, p.ph, p.prot,
+  const parts = await query<{ id: string; theme_id: string; name: string; description: string | null; category: string; rarity: string; image_path: string | null; in_pool: boolean; px: number | null; py: number | null; pw: number | null; ph: number | null; prot: number | null; aura_solo: boolean; owned: number }>(
+    `select p.id, p.theme_id, p.name, p.description, p.category, p.rarity, p.image_path, p.in_pool, p.px, p.py, p.pw, p.ph, p.prot, p.aura_solo,
             (select coalesce(sum(i.count),0)::int from public.gacha_items i where i.part_id = p.id) as owned
        from public.gacha_parts p order by (p.theme_id = 'starter') desc, p.theme_id, p.sort_order, p.id`);
   const events = await query<{ id: string; name: string; on_date: string; days: number; tickets: number; recurring: boolean; target_user: string | null; enabled: boolean }>(
@@ -54,7 +54,7 @@ export async function adminOverview() {
     quests: quests.map((q) => ({ id: q.id, label: q.label, kind: q.kind, reward: q.reward, enabled: q.enabled })),
     questKinds: QUEST_KINDS,
     themes: themes.map((t) => ({ id: t.id, name: t.name, description: t.description, kind: t.kind, imagePath: t.image_path, startsAt: t.starts_at.toISOString(), endsAt: t.ends_at?.toISOString() ?? null, sortOrder: t.sort_order, published: t.published })),
-    parts: parts.map((p) => ({ id: p.id, themeId: p.theme_id, name: p.name, description: p.description, category: p.category, rarity: p.rarity, imagePath: p.image_path, inPool: p.in_pool, placement: p.px == null ? null : { x: p.px, y: p.py, w: p.pw, h: p.ph, rot: p.prot }, owned: p.owned })),
+    parts: parts.map((p) => ({ id: p.id, themeId: p.theme_id, name: p.name, description: p.description, category: p.category, rarity: p.rarity, imagePath: p.image_path, inPool: p.in_pool, auraSolo: p.aura_solo, placement: p.px == null ? null : { x: p.px, y: p.py, w: p.pw, h: p.ph, rot: p.prot }, owned: p.owned })),
     rates: await getRates(),
     settings: await getSettings(),
     events: events.map((e) => ({ id: e.id, name: e.name, onDate: e.on_date, days: e.days, tickets: e.tickets, recurring: e.recurring, targetUser: e.target_user, enabled: e.enabled })),
@@ -97,26 +97,26 @@ export async function deleteTheme(id: string) {
 }
 
 // ---------- パーツ ----------
-export type PartInput = { themeId: string; name: string; description?: string | null; category: string; rarity: Rarity; imagePath?: string | null; inPool?: boolean; placement?: { x: number; y: number; w: number; h: number; rot: number } | null };
+export type PartInput = { themeId: string; name: string; description?: string | null; category: string; rarity: Rarity; imagePath?: string | null; inPool?: boolean; auraSolo?: boolean; placement?: { x: number; y: number; w: number; h: number; rot: number } | null };
 const LAYER: Record<string, number> = { back_hair: 10, cheek: 30, mouth: 40, eyes: 50, front_hair: 60, shoes: 65, onepiece: 70, top: 80, bottom: 90, acc: 110, brow: 52, aura: 1 };
 function partArgs(i: PartInput) {
   if (!imagePathOk(i.imagePath)) throw new ApiError("bad_request", "画像の指定が正しくありません");
   if (!(i.category in LAYER)) throw new ApiError("bad_request", "カテゴリが正しくありません");
-  return [i.themeId, i.name.trim(), i.description?.trim() || null, i.category, i.rarity, i.imagePath || null, LAYER[i.category], i.inPool ?? true, i.placement?.x ?? null, i.placement?.y ?? null, i.placement?.w ?? null, i.placement?.h ?? null, i.placement?.rot ?? null];
+  return [i.themeId, i.name.trim(), i.description?.trim() || null, i.category, i.rarity, i.imagePath || null, LAYER[i.category], i.inPool ?? true, i.placement?.x ?? null, i.placement?.y ?? null, i.placement?.w ?? null, i.placement?.h ?? null, i.placement?.rot ?? null, i.category === "aura" ? (i.auraSolo ?? false) : false];
 }
 export async function createPart(i: PartInput): Promise<string> {
   const th = await query<{ id: string }>(`select id from public.gacha_themes where id=$1 and id <> 'starter'`, [i.themeId]);
   if (th.length === 0) throw nf("テーマ");
   const id = `${i.themeId}-${randomBytes(4).toString("hex")}`.slice(0, 60);
   const n = (await query<{ n: number }>(`select coalesce(max(sort_order),0)+1 as n from public.gacha_parts where theme_id=$1`, [i.themeId]))[0].n;
-  await query(`insert into public.gacha_parts (theme_id,name,description,category,rarity,image_path,layer_order,in_pool,px,py,pw,ph,prot,id,sort_order) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`, [...partArgs(i), id, n]);
+  await query(`insert into public.gacha_parts (theme_id,name,description,category,rarity,image_path,layer_order,in_pool,px,py,pw,ph,prot,aura_solo,id,sort_order) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`, [...partArgs(i), id, n]);
   return id;
 }
 export async function updatePart(id: string, i: Omit<PartInput, "themeId">) {
   const cur = await query<{ theme_id: string }>(`select theme_id from public.gacha_parts where id=$1`, [id]);
   if (cur.length === 0) throw nf("パーツ");
   const inPool = cur[0].theme_id === 'starter' ? false : (i.inPool ?? true);
-  await query(`update public.gacha_parts set name=$2,description=$3,category=$4,rarity=$5,image_path=$6,layer_order=$7,in_pool=$8,px=$9,py=$10,pw=$11,ph=$12,prot=$13 where id=$1`, [id, ...partArgs({ ...i, inPool, themeId: cur[0].theme_id }).slice(1)]);
+  await query(`update public.gacha_parts set name=$2,description=$3,category=$4,rarity=$5,image_path=$6,layer_order=$7,in_pool=$8,px=$9,py=$10,pw=$11,ph=$12,prot=$13,aura_solo=$14 where id=$1`, [id, ...partArgs({ ...i, inPool, themeId: cur[0].theme_id }).slice(1)]);
 }
 /** 誰かが持っている・引かれたことがあるパーツは削除できない。「出さない（排出対象から外す）」にしてもらう */
 export async function deletePart(id: string) {

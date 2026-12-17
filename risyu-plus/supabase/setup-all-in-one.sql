@@ -1430,4 +1430,33 @@ update public.gacha_outfits o set name = left(o.name, 16) || '(' || d.rn || ')'
 create unique index gacha_outfits_name_once on public.gacha_outfits (user_id, name);
 insert into app_internal.migrations (version, name, checksum) values ('20261216000300', '20261216000300_gacha_avatar_v2.sql', '2b256971b1d7534329dd6981afd21761de197e7529efdc54ab8f5b68d8cff424');
 
+-- ===== 20261217000100_gacha_polish.sql =====
+-- ガチャ⑦：売却価格を管理画面で変えられるようにする／オーラの「単独だけ」設定
+alter table public.gacha_settings
+  add column sale_prices jsonb not null default '{"N":5,"R":10,"SR":20,"SSR":50,"SECRET":100}'::jsonb;
+alter table public.gacha_settings
+  add constraint gacha_settings_sale_prices_ok check (
+    jsonb_typeof(sale_prices) = 'object'
+    and sale_prices ?& array['N','R','SR','SSR','SECRET']
+    and (sale_prices->>'N')::int between 0 and 100000
+    and (sale_prices->>'R')::int between 0 and 100000
+    and (sale_prices->>'SR')::int between 0 and 100000
+    and (sale_prices->>'SSR')::int between 0 and 100000
+    and (sale_prices->>'SECRET')::int between 0 and 100000);
+
+-- オーラのうち「これを着るとほかのオーラは外れる」ものの印
+alter table public.gacha_parts add column aura_solo boolean not null default false;
+insert into app_internal.migrations (version, name, checksum) values ('20261217000100', '20261217000100_gacha_polish.sql', '8bccd0e85c8eac79eb865ec433722379fc483c2e454d2fc7d648d94ab2a311ff');
+
+-- ===== 20261217000200_gacha_dress_draft.sql =====
+-- ガチャ⑦：着せ替えの途中の下書き（保存前に画面を閉じても、続きから再開できる）。本人の分だけ、1人1件
+create table public.gacha_dress_drafts (
+  user_id    uuid primary key references public.users (id),
+  items      jsonb not null check (jsonb_typeof(items) = 'array' and jsonb_array_length(items) <= 40),
+  base       jsonb not null check (jsonb_typeof(base) = 'array' and jsonb_array_length(base) <= 40),   -- 下書きを作ったときの、保存済みの装備
+  updated_at timestamptz not null default now()
+);
+alter table public.gacha_dress_drafts enable row level security;
+insert into app_internal.migrations (version, name, checksum) values ('20261217000200', '20261217000200_gacha_dress_draft.sql', '90cdc65d1b7fed7f4b57a5bae789d77e819a8131c65ddc7df6a4e0551ca3bb0a');
+
 commit;

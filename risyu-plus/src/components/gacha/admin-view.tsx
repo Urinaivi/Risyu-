@@ -8,8 +8,8 @@ import { BODY_IMAGE, CANVAS_H, CANVAS_W, CATEGORY_LABEL, type Placement } from "
 import { RARITIES, ratesTotal, type Category, type Rarity, type Rates } from "@/lib/gacha/engine";
 
 type Theme = { id: string; name: string; description: string | null; kind: "event" | "permanent"; imagePath: string | null; startsAt: string; endsAt: string | null; sortOrder: number; published: boolean };
-type Part = { id: string; themeId: string; name: string; description: string | null; category: Category; rarity: Rarity; imagePath: string | null; inPool: boolean; placement: Placement | null; owned: number };
-type Settings = { loginBase: number; loginStep: number; loginStepMax: number; milestones: Record<string, number>; questReward: number; questAllBonus: number };
+type Part = { id: string; themeId: string; name: string; description: string | null; category: Category; rarity: Rarity; imagePath: string | null; inPool: boolean; auraSolo?: boolean; placement: Placement | null; owned: number };
+type Settings = { loginBase: number; loginStep: number; loginStepMax: number; milestones: Record<string, number>; questReward: number; questAllBonus: number; salePrices: Record<Rarity, number> };
 type Ev = { id: string; name: string; onDate: string; days: number; tickets: number; recurring: boolean; targetUser: string | null; enabled: boolean };
 type QuestDef = { id: string; label: string; kind: string; reward: number | null; enabled: boolean };
 type Overview = { themes: Theme[]; parts: Part[]; rates: Rates; settings: Settings; events: Ev[]; quests: QuestDef[]; questKinds: { kind: string; label: string }[]; users: { id: string; nickname: string }[] };
@@ -203,7 +203,7 @@ function Parts({ d, reload }: TabProps) {
   async function save() {
     if (!edit) return;
     setErr(null);
-    const body = { themeId: theme, name: edit.name ?? "", description: edit.description || null, category: edit.category ?? "acc", rarity: edit.rarity ?? "N", imagePath: edit.imagePath ?? null, inPool: edit.inPool ?? true, placement: edit.placement ?? null };
+    const body = { themeId: theme, name: edit.name ?? "", description: edit.description || null, category: edit.category ?? "acc", rarity: edit.rarity ?? "N", imagePath: edit.imagePath ?? null, inPool: edit.inPool ?? true, auraSolo: edit.auraSolo ?? false, placement: edit.placement ?? null };
     const r = edit.id ? await callApi("PATCH", `/api/gacha/admin/parts/${edit.id}`, body) : await callApi("POST", "/api/gacha/admin/parts", body);
     if (!r.ok) { setErr(r.message); return; }
     setEdit(null); reload();
@@ -235,6 +235,7 @@ function Parts({ d, reload }: TabProps) {
             </div>
             <Field label="絵"><ImageField kind="part" value={edit.imagePath ?? null} onChange={(p, size) => setEdit({ ...edit, imagePath: p, ...(size ? { placement: size.w >= CANVAS_W && size.h >= CANVAS_H ? null : { x: 0, y: 0, w: size.w, h: size.h, rot: 0 } } : {}) })} /></Field>
             <Field label="位置・大きさ・角度（ベースボディに重ねて合わせる）"><PlacementEditor imagePath={edit.imagePath ?? null} category={edit.category ?? "acc"} value={edit.placement ?? null} onChange={(pl) => setEdit({ ...edit, placement: pl })} /></Field>
+            {edit.category === "aura" && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={edit.auraSolo ?? false} onChange={(e) => setEdit({ ...edit, auraSolo: e.target.checked })} />単独のオーラ（着ると、ほかのオーラは外れる）</label>}
             {theme !== "starter" && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={edit.inPool ?? true} onChange={(e) => setEdit({ ...edit, inPool: e.target.checked })} />ガチャで排出する</label>}
             <ErrorText message={err} />
             <Button onClick={save} disabled={!(edit.name ?? "").trim()}>保存</Button>
@@ -286,6 +287,7 @@ function RatesTab({ d, reload }: TabProps) {
 function BonusTab({ d, reload }: TabProps) {
   const s = d.settings;
   const [f, setF] = useState({ loginBase: String(s.loginBase), loginStep: String(s.loginStep), loginStepMax: String(s.loginStepMax), questReward: String(s.questReward), questAllBonus: String(s.questAllBonus) });
+  const [sp, setSp] = useState<Record<Rarity, string>>(Object.fromEntries(RARITIES.map((r) => [r, String(s.salePrices[r])])) as Record<Rarity, string>);
   const [ms, setMs] = useState(Object.entries(s.milestones).map(([day, t]) => ({ day, t: String(t) })).sort((a, b) => Number(a.day) - Number(b.day)));
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -293,8 +295,8 @@ function BonusTab({ d, reload }: TabProps) {
     setErr(null); setMsg(null);
     const milestones: Record<string, number> = {};
     for (const m of ms) { if (!m.day.trim() && !m.t.trim()) continue; milestones[String(num(m.day))] = num(m.t); }
-    const body = { loginBase: num(f.loginBase), loginStep: num(f.loginStep), loginStepMax: num(f.loginStepMax), questReward: num(f.questReward), questAllBonus: num(f.questAllBonus), milestones };
-    if (Object.values(body).some((v) => typeof v === "number" && !Number.isInteger(v))) { setErr("数字を入力してください"); return; }
+    const body = { loginBase: num(f.loginBase), loginStep: num(f.loginStep), loginStepMax: num(f.loginStepMax), questReward: num(f.questReward), questAllBonus: num(f.questAllBonus), milestones, salePrices: Object.fromEntries(RARITIES.map((r) => [r, num(sp[r])])) };
+    if (Object.values(body).some((v) => typeof v === "number" && !Number.isInteger(v)) || Object.values(body.salePrices).some((v) => !Number.isInteger(v))) { setErr("数字を入力してください"); return; }
     const r = await callApi("PUT", "/api/gacha/admin/settings", body);
     if (r.ok) { setMsg("保存しました"); reload(); } else setErr(r.message);
   }
@@ -324,6 +326,15 @@ function BonusTab({ d, reload }: TabProps) {
       </Card>
       <Card title="デイリークエスト（枚数）">
         <div className="flex flex-col gap-3">{row("1つ達成ごとの枚数", "questReward", "クエストごとの枚数を空にしたときに使います")}{row("全部達成のボーナス", "questAllBonus")}</div>
+      </Card>
+      <Card title="アイテム売却の価格（1個あたりのチケット）">
+        <div className="grid grid-cols-5 gap-2">
+          {RARITIES.map((r) => (
+            <label key={r} className="flex flex-col text-xs font-bold">{r}
+              <input inputMode="numeric" className={inputClass} value={sp[r]} onChange={(e) => setSp({ ...sp, [r]: e.target.value })} />
+            </label>
+          ))}
+        </div>
       </Card>
       <QuestList d={d} reload={reload} />
       <ErrorText message={err} />

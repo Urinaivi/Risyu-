@@ -6,10 +6,9 @@ import {
 import type { Category, Rarity } from "../../lib/gacha/engine";
 import { query, withTx, type Tx } from "../db";
 import { ApiError } from "../errors";
-import { SALE_PRICE } from "../../lib/gacha/trade";
 import type { Layer, Placement } from "../../lib/gacha/avatar";
 import { motionTier } from "../../lib/gacha/behavior";
-import { ensureSeed, rescueStatus } from "./service";
+import { ensureSeed, getSettings, rescueStatus } from "./service";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const idOf = (v: string, what: string) => { if (!UUID.test(v)) throw new ApiError("not_found", `${what}が見つかりません`); return v; };
@@ -39,10 +38,10 @@ export async function ensureStarter(): Promise<void> {
   starterDone = true;
 }
 
-type PartRow = { id: string; theme_id: string; name: string; description: string | null; category: Category; rarity: Rarity; image_path: string | null; layer_order: number; in_pool: boolean; px: number | null; py: number | null; pw: number | null; ph: number | null; prot: number | null };
-export type PartView = { id: string; themeId: string; name: string; description: string | null; category: Category; rarity: Rarity; imagePath: string | null; placement: Placement | null };
-const pv = (r: PartRow): PartView => ({ id: r.id, themeId: r.theme_id, name: r.name, description: r.description, category: r.category, rarity: r.rarity, imagePath: r.image_path, placement: r.px === null || r.py === null || r.pw === null || r.ph === null ? null : { x: r.px, y: r.py, w: r.pw, h: r.ph, rot: r.prot ?? 0 } });
-const SEL = `id, theme_id, name, description, category, rarity, image_path, layer_order, in_pool, px, py, pw, ph, prot`;
+type PartRow = { id: string; theme_id: string; name: string; description: string | null; category: Category; rarity: Rarity; image_path: string | null; layer_order: number; in_pool: boolean; px: number | null; py: number | null; pw: number | null; ph: number | null; prot: number | null; aura_solo: boolean };
+export type PartView = { id: string; themeId: string; name: string; description: string | null; category: Category; rarity: Rarity; imagePath: string | null; placement: Placement | null; solo: boolean };
+const pv = (r: PartRow): PartView => ({ id: r.id, themeId: r.theme_id, name: r.name, description: r.description, category: r.category, rarity: r.rarity, imagePath: r.image_path, solo: r.aura_solo, placement: r.px === null || r.py === null || r.pw === null || r.ph === null ? null : { x: r.px, y: r.py, w: r.pw, h: r.ph, rot: r.prot ?? 0 } });
+const SEL = `id, theme_id, name, description, category, rarity, image_path, layer_order, in_pool, px, py, pw, ph, prot, aura_solo`;
 
 export async function allParts(q: Pick<Tx, "query"> = { query }): Promise<Map<string, PartView>> {
   return new Map((await q.query<PartRow>(`select ${SEL} from public.gacha_parts`)).map((r) => [r.id, pv(r)]));
@@ -91,9 +90,11 @@ export async function getDress(userId: string) {
   const cur = await loadEquipment({ query }, userId);
   const outfits = await query<{ id: string; name: string; equipment: unknown }>(`select id, name, equipment from public.gacha_outfits where user_id=$1 order by sort_order, created_at`, [userId]);
   const owned = [...counts.entries()].flatMap(([id, count]) => { const p = parts.get(id); return p ? [{ ...p, count }] : []; });
+  const dr = (await query<{ items: string[]; base: string[] }>(`select items, base from public.gacha_dress_drafts where user_id=$1`, [userId]))[0];
   return {
     avatarName: cur.name,
     equipment: cur.equipment,
+    draft: dr ? { items: dr.items, base: dr.base } : null,
     defaultEquipment: DEFAULT_EQUIPMENT,
     owned,
     outfits: outfits.map((o) => ({ id: o.id, name: o.name, equipment: normalizeEquipment(o.equipment) })),
@@ -171,9 +172,10 @@ export async function getDex(userId: string, now = new Date()) {
   const parts = (await query<PartRow>(`select ${SEL} from public.gacha_parts where in_pool and theme_id = any($1) order by sort_order, id`, [themes.map((t) => t.id)])).map(pv);
   const counts = await ownedCounts({ query }, userId);
   const hold = await holdings({ query }, userId);
+  const sale = (await getSettings()).salePrices;
   return {
     themes: themes.map((t) => ({ id: t.id, name: t.name, kind: t.kind, ended: t.ends_at !== null && t.ends_at <= now })),
-    parts: parts.map((p) => { const h = hold.get(p.id); return { ...p, count: counts.get(p.id) ?? 0, equipped: h?.equipped ?? 0, reserved: h?.reserved ?? 0, free: h?.free ?? 0, price: SALE_PRICE[p.rarity] }; }),
+    parts: parts.map((p) => { const h = hold.get(p.id); return { ...p, count: counts.get(p.id) ?? 0, equipped: h?.equipped ?? 0, reserved: h?.reserved ?? 0, free: h?.free ?? 0, price: sale[p.rarity] }; }),
   };
 }
 
@@ -239,3 +241,12 @@ export async function recentSecrets(now = new Date()) {
       where n.created_at > $1::timestamptz - interval '3 days' order by n.created_at desc limit 5`, [now]);
   return rows.map((r) => ({ nickname: r.nickname, partName: r.part_name, at: r.created_at.toISOString() }));
 }
+
+/** 着せ替えの途中の下書き（本人の分だけ）。保存済みの装備ではない */
+export async function putDraft(userId: string, items: string[], base: string[]) {
+  await query(
+    `insert into public.gacha_dress_drafts (user_id, items, base) values ($1,$2,$3)
+     on conflict (user_id) do update set items = excluded.items, base = excluded.base, updated_at = now()`,
+    [userId, JSON.stringify(items), JSON.stringify(base)]);
+}
+export async function clearDraft(userId: string) { await query(`delete from public.gacha_dress_drafts where user_id=$1`, [userId]); }

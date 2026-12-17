@@ -41,6 +41,13 @@ describe("装備ルール（純関数）", () => {
     expect(l[0]).toMatchObject({ x: 1, y: 2, w: 3, h: 4, rot: 5, fit: false });
     expect(l.find((x) => x.src === "/t.png")).toMatchObject({ x: 0, y: 0, w: 143, h: 146, fit: true });
   });
+  it("単独のオーラは、着るとほかのオーラが外れ、あとからほかのオーラを着ると単独のが外れる", () => {
+    const m = new Map<string, PartLite>([["x", P("x", "aura")], ["y", P("y", "aura")], ["s", { ...P("s", "aura"), solo: true }]]);
+    const g = (id: string) => m.get(id);
+    expect(toggleItem({ items: ["x", "y"] }, m.get("s")!, g).eq.items).toEqual(["s"]);
+    expect(toggleItem({ items: ["s"] }, m.get("x")!, g).eq.items).toEqual(["x"]);
+    expect(toggleItem({ items: ["x"] }, m.get("y")!, g).eq.items).toEqual(["x", "y"]);
+  });
   it("アクセサリーは6個まで", () => {
     let eq: any = { items: [] };
     const all = new Map<string, PartLite>();
@@ -157,5 +164,18 @@ describe("SECRET通知", () => {
       const s = (await h.call(u, "GET", "/api/gacha/avatars")).body.secrets;
       expect(s[0]).toMatchObject({ nickname: "かれ", partName: "天使の羽" });
     }
+  });
+});
+
+describe("着せ替えの下書き", () => {
+  it("途中の状態をサーバーに残せて、着せ替え画面で返ってくる。本人の分だけ。消せる", async () => {
+    expect((await h.call(h.me, "GET", "/api/gacha/dress")).body.draft).toBeNull();
+    const base = (await h.call(h.me, "GET", "/api/gacha/dress")).body.equipment.items;
+    expect((await h.call(h.me, "PUT", "/api/gacha/dress-draft", { items: ["starter-eyes"], base })).status).toBe(200);
+    expect((await h.call(h.me, "GET", "/api/gacha/dress")).body.draft).toEqual({ items: ["starter-eyes"], base });
+    expect((await h.call(h.partner, "GET", "/api/gacha/dress")).body.draft).toBeNull();
+    expect((await h.call(h.me, "PUT", "/api/gacha/dress-draft", { items: new Array(41).fill("x"), base })).status).toBe(400);
+    expect((await h.call(h.me, "DELETE", "/api/gacha/dress-draft")).status).toBe(200);
+    expect((await h.call(h.me, "GET", "/api/gacha/dress")).body.draft).toBeNull();
   });
 });

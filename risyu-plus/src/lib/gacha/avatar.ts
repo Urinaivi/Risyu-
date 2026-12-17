@@ -20,7 +20,7 @@ export const CANVAS_H = 146;
 export const BODY_IMAGE = "/gacha/base_body.png";
 
 export type Placement = { x: number; y: number; w: number; h: number; rot: number };
-export type PartLite = { id: string; category: Category; imagePath: string | null; placement?: Placement | null; name?: string };
+export type PartLite = { id: string; category: Category; imagePath: string | null; placement?: Placement | null; name?: string; solo?: boolean };
 export type Layer = { src: string; x: number; y: number; w: number; h: number; rot: number; fit: boolean };
 
 /** 前後の重なり（小さいほど奥）と、同じグループ内を「着けた順」で決めるかどうか */
@@ -66,6 +66,7 @@ export function toggleItem(eq: Equipment, part: PartLite, get: (id: string) => P
     const p = get(id);
     if (!p) return true;
     if (!isMulti(cat) && p.category === cat) return false;
+    if (cat === "aura" && p.category === "aura" && (part.solo || p.solo)) return false;   // 「単独」のオーラは、ほかのオーラと一緒に着られない
     if (cat === "onepiece" && (p.category === "top" || p.category === "bottom")) return false;
     if ((cat === "top" || cat === "bottom") && p.category === "onepiece") return false;
     return true;
@@ -86,6 +87,7 @@ export function validateEquipment(eq: Equipment, get: (id: string) => PartLite |
     cats.set(p.category, (cats.get(p.category) ?? 0) + 1);
   }
   for (const [c, n] of cats) if (!isMulti(c) && n > 1) return "同じ種類のパーツは1つしか着られません";
+  if ((cats.get("aura") ?? 0) > 1 && ids.some((id) => get(id)?.category === "aura" && get(id)?.solo)) return "単独のオーラは、ほかのオーラと一緒に着られません";
   if ((cats.get("acc") ?? 0) > MAX_ACC) return `アクセサリーは最大${MAX_ACC}個までです`;
   if (ids.some((id) => !owned(id))) return "持っていないパーツは保存できません";
   if (cats.has("onepiece") && (cats.has("top") || cats.has("bottom"))) return "ワンピースとトップス・ボトムスは同時に着られません";
