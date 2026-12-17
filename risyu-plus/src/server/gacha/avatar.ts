@@ -1,7 +1,7 @@
 import { addDays, jstToday } from "../../lib/date";
 import {
-  DEFAULT_EQUIPMENT, MAX_OUTFIT_NAME, STARTER_THEME, layerList, normalizeEquipment, validateEquipment,
-  type Equipment, type PartLite,
+  DEFAULT_EQUIPMENT, EXPRESSIONS, MAX_OUTFIT_NAME, applyFace, STARTER_THEME, layerList, normalizeEquipment, validateEquipment,
+  type Equipment, type ExprKey, type FaceSet, type PartLite,
 } from "../../lib/gacha/avatar";
 import type { Category, Rarity } from "../../lib/gacha/engine";
 import { query, withTx, type Tx } from "../db";
@@ -49,24 +49,35 @@ export async function allParts(q: Pick<Tx, "query"> = { query }): Promise<Map<st
 /** 持っている数（初期パーツは全員1個） */
 async function ownedCounts(q: Pick<Tx, "query">, userId: string): Promise<Map<string, number>> {
   const m = new Map<string, number>();
-  for (const s of STARTERS) m.set(s.id, 1);
+  for (const r of await q.query<{ id: string }>(`select id from public.gacha_parts where theme_id = $1`, [STARTER_THEME])) m.set(r.id, 1);
   for (const r of await q.query<{ part_id: string; count: number }>(`select part_id, count from public.gacha_items where user_id=$1`, [userId])) m.set(r.part_id, r.count);
   return m;
 }
 
 // ---------- アバター ----------
+/** 初期装備：管理画面で決めたもの。決まっていない・消えたパーツを含む場合は、組み込みの4点 */
+export async function defaultEquipment(q: Pick<Tx, "query">): Promise<Equipment> {
+  const r = await q.query<{ default_items: unknown }>(`select default_items from public.gacha_settings`);
+  const v = r[0]?.default_items;
+  if (!Array.isArray(v) || v.length === 0) return DEFAULT_EQUIPMENT;
+  const ids = v.filter((x): x is string => typeof x === "string");
+  const ok = await q.query<{ id: string }>(`select id from public.gacha_parts where theme_id = $1 and id = any($2)`, [STARTER_THEME, ids]);
+  const have = new Set(ok.map((x) => x.id));
+  return ids.every((id) => have.has(id)) ? { items: ids } : DEFAULT_EQUIPMENT;
+}
 export async function loadEquipment(q: Pick<Tx, "query">, userId: string) {
   const r = await q.query<{ name: string | null; equipment: unknown }>(`select name, equipment from public.gacha_avatars where user_id=$1`, [userId]);
-  return { name: r[0]?.name ?? null, equipment: r[0] ? normalizeEquipment(r[0].equipment) : DEFAULT_EQUIPMENT };
+  return { name: r[0]?.name ?? null, equipment: r[0] ? normalizeEquipment(r[0].equipment) : await defaultEquipment(q) };
 }
 
 // motion と rescue は、本人の分だけ返す。相手の分は、相手に見せない（内部の仕組みなので）
-export type AvatarView = { userId: string; nickname: string; avatarName: string | null; streak: number; layers: Layer[]; isMe: boolean; motion?: number; rescue?: { strokes: number; target: number } | null };
+export type AvatarView = { userId: string; nickname: string; avatarName: string | null; streak: number; layers: Layer[]; faces: Partial<Record<ExprKey, Layer[]>>; isMe: boolean; motion?: number; rescue?: { strokes: number; target: number } | null };
 
 export async function getAvatars(userId: string, now = new Date()): Promise<{ avatars: AvatarView[] }> {
   await ensureStarter();
   const parts = await allParts();
   const today = jstToday(now);
+  const exprs = await loadExpressions();
   const users = await query<{ id: string; nickname: string; role: string }>(`select id, nickname, role from public.users order by (id = $1) desc, role`, [userId]);
   const out: AvatarView[] = [];
   for (const u of users) {
@@ -77,6 +88,7 @@ export async function getAvatars(userId: string, now = new Date()): Promise<{ av
     const me = u.id === userId;
     out.push({
       userId: u.id, nickname: u.nickname, avatarName: a.name, streak, isMe: me, layers: layerList(a.equipment, (id) => parts.get(id)),
+      faces: Object.fromEntries(exprs.map((x) => [x.key, layerList(applyFace(a.equipment, x.face, (id) => parts.get(id)), (id) => parts.get(id))])),
       ...(me ? { motion: motionTier(streak), rescue: await rescueStatus({ query }, u.id, now) } : {}),
     });
   }
@@ -95,7 +107,7 @@ export async function getDress(userId: string) {
     avatarName: cur.name,
     equipment: cur.equipment,
     draft: dr ? { items: dr.items, base: dr.base } : null,
-    defaultEquipment: DEFAULT_EQUIPMENT,
+    defaultEquipment: await defaultEquipment({ query }),
     owned,
     outfits: outfits.map((o) => ({ id: o.id, name: o.name, equipment: normalizeEquipment(o.equipment) })),
   };
@@ -250,3 +262,16 @@ export async function putDraft(userId: string, items: string[], base: string[]) 
     [userId, JSON.stringify(items), JSON.stringify(base)]);
 }
 export async function clearDraft(userId: string) { await query(`delete from public.gacha_dress_drafts where user_id=$1`, [userId]); }
+
+// ---------- 表情セット ----------
+export async function loadExpressions(q: Pick<Tx, "query"> = { query }): Promise<{ key: ExprKey; face: FaceSet }[]> {
+  const rows = await q.query<{ key: ExprKey; eyes_part: string | null; brow_part: string | null; cheek_part: string | null; mouth_part: string | null }>(`select key, eyes_part, brow_part, cheek_part, mouth_part from public.gacha_expressions`);
+  const out: { key: ExprKey; face: FaceSet }[] = [];
+  for (const e of EXPRESSIONS) {
+    const r = rows.find((x) => x.key === e.key);
+    if (!r) continue;
+    const face: FaceSet = { eyes: r.eyes_part, brow: r.brow_part, cheek: r.cheek_part, mouth: r.mouth_part };
+    if (Object.values(face).some(Boolean)) out.push({ key: e.key, face });
+  }
+  return out;
+}

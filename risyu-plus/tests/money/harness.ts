@@ -122,6 +122,8 @@ export async function bootstrap(): Promise<Harness> {
     if (path === "/api/gacha/admin/themes") return gacha.gachaAdminThemeCreateHandler;
     if (/^\/api\/gacha\/admin\/themes\/[^/]+$/.test(path)) return gacha.gachaAdminThemeHandler(method as "PATCH");
     if (path === "/api/gacha/admin/parts") return gacha.gachaAdminPartCreateHandler;
+    if (path === "/api/gacha/admin/defaults") return gacha.gachaAdminDefaultsHandler;
+    if (/^\/api\/gacha\/admin\/expressions\/[a-z]+$/.test(path)) return gacha.gachaAdminExpressionHandler;
     if (/^\/api\/gacha\/admin\/parts\/[^/]+$/.test(path)) return gacha.gachaAdminPartHandler(method as "PATCH");
     if (path === "/api/gacha/admin/rates") return gacha.gachaAdminRatesHandler;
     if (path === "/api/gacha/admin/quests") return gacha.gachaAdminQuestCreateHandler;
@@ -168,8 +170,8 @@ export async function bootstrap(): Promise<Harness> {
     throw new Error("unknown route " + path);
   };
   const call: Harness["call"] = async (u, method, path, body, opts = {}) => {
-    const id = (path.match(/\/(?:debts|payments|offsets|memos|periods|spotting|wishes|letters|tickets|requests|notices|catalog|proposals|gas-routes|wish-images|outfits|albums|exchange|themes|parts|events|images|quests)\/([^/?]+)/) ?? [])[1];
-    const res = await route(method, path.split("?")[0])(mkReq(method, path, u, body, opts), id ? { params: Promise.resolve({ id }) } : undefined);
+    const id = (path.match(/\/(?:debts|payments|offsets|memos|periods|spotting|wishes|letters|tickets|requests|notices|catalog|proposals|gas-routes|wish-images|outfits|albums|exchange|themes|parts|events|images|quests|expressions)\/([^/?]+)/) ?? [])[1];
+    const res = await route(method, path.split("?")[0])(mkReq(method, path, u, body, opts), id ? { params: Promise.resolve({ id, key: id }) } : undefined);
     const raw = Buffer.from(await res.arrayBuffer());
     let parsed: any = null;
     try { parsed = JSON.parse(raw.toString("utf8")); } catch { /* 暗号化ファイルなど、JSONでないもの */ }

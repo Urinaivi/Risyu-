@@ -137,7 +137,7 @@ describe("パーツの位置・初期パーツの編集", () => {
     expect(row).toMatchObject({ name: "はじめの前髪", in_pool: false, px: 10, py: 20, pw: 30, ph: 40, prot: 15 });
     const av = (await h.call(h.me, "GET", "/api/gacha/avatars")).body.avatars.find((a: any) => a.isMe);
     expect(av.layers.find((l: any) => l.src === st.imagePath)).toMatchObject({ x: 10, y: 20, w: 30, h: 40, rot: 15, fit: false });
-    expect((await A(h.me, "DELETE", "/api/gacha/admin/parts/starter-front")).status).toBe(404);
+    expect((await A(h.me, "DELETE", "/api/gacha/admin/parts/starter-front")).status).toBe(409);   // 初期装備に入っている
     expect((await A(h.partner, "PATCH", "/api/gacha/admin/parts/starter-front", { themeId: "starter", name: "x", category: "front_hair", rarity: "N" })).status).toBe(403);
   });
 });
@@ -166,5 +166,48 @@ describe("売却価格の変更・単独オーラ", () => {
     expect((await save([a1, s1])).status).toBe(400);
     expect((await save([s1])).status).toBe(200);
     await save([]);
+  });
+});
+
+describe("アバター管理：初期装備・表情セット", () => {
+  it("初期パーツを増やせる。初期装備を決められる。使用中の初期パーツは削除できない", async () => {
+    const mk = async (name: string, category: string) => (await A(h.me, "POST", "/api/gacha/admin/parts", { themeId: "starter", name, category, rarity: "SSR", imagePath: null, inPool: true })).body.id as string;
+    const ey = await mk("にこ目", "eyes");
+    const row = (await h.q(`select rarity, in_pool from public.gacha_parts where id=$1`, [ey]))[0];
+    expect(row).toEqual({ rarity: "N", in_pool: false });
+    // みんなが持っている扱い（着られる）
+    const mine = (await h.call(h.partner, "GET", "/api/gacha/dress")).body;
+    expect(mine.owned.map((p: any) => p.id)).toContain(ey);
+    expect((await h.call(h.partner, "PUT", "/api/gacha/avatar", { equipment: { items: [ey] } })).status).toBe(200);
+    expect((await A(h.me, "DELETE", `/api/gacha/admin/parts/${ey}`)).status).toBe(409);   // 着けている人がいる
+    await h.call(h.partner, "PUT", "/api/gacha/avatar", { equipment: { items: [] } });
+    // 初期装備
+    expect((await A(h.partner, "PUT", "/api/gacha/admin/defaults", { items: [ey] })).status).toBe(403);
+    expect((await A(h.me, "PUT", "/api/gacha/admin/defaults", { items: ["fantasy-1"] })).status).toBe(400);   // 初期パーツ以外
+    expect((await A(h.me, "PUT", "/api/gacha/admin/defaults", { items: ["starter-eyes", ey] })).status).toBe(400);   // 同じカテゴリが2つ
+    expect((await A(h.me, "PUT", "/api/gacha/admin/defaults", { items: ["starter-back", ey, "starter-mouth", "starter-front"] })).status).toBe(200);
+    expect((await h.call(h.me, "GET", "/api/gacha/dress")).body.defaultEquipment.items).toContain(ey);
+    expect((await A(h.me, "DELETE", `/api/gacha/admin/parts/${ey}`)).status).toBe(409);   // 初期装備に入っている
+    await A(h.me, "PUT", "/api/gacha/admin/defaults", { items: ["starter-back", "starter-eyes", "starter-mouth", "starter-front"] });
+    expect((await A(h.me, "DELETE", `/api/gacha/admin/parts/${ey}`)).status).toBe(200);
+  });
+  it("表情セット：指定した所だけ差し替わり、指定がなければ、いま着けているまま。カテゴリ違いはだめ", async () => {
+    const mk = async (name: string, category: string, img: string) => (await A(h.me, "POST", "/api/gacha/admin/parts", { themeId: "starter", name, category, rarity: "N", imagePath: img })).body.id as string;
+    await h.call(h.me, "PUT", "/api/gacha/avatar", { equipment: { items: ["starter-back", "starter-eyes", "starter-mouth", "starter-front"] } });
+    const mouth = await mk("にこ口", "mouth", "/gacha/parts/starter-mouth.png");
+    const ov = (await A(h.me, "GET", "/api/gacha/admin/overview")).body;
+    expect(ov.expressions.map((e: any) => e.label)).toEqual(["にこっ", "楽しい", "かなしい", "おこる", "すねる"]);
+    expect((await A(h.partner, "PUT", "/api/gacha/admin/expressions/nico", { mouth })).status).toBe(403);
+    expect((await A(h.me, "PUT", "/api/gacha/admin/expressions/nico", { eyes: mouth })).status).toBe(400);
+    expect((await A(h.me, "PUT", "/api/gacha/admin/expressions/zzz", { mouth })).status).toBe(404);
+    expect((await A(h.me, "PUT", "/api/gacha/admin/expressions/nico", { mouth })).status).toBe(200);
+    const av = (await h.call(h.me, "GET", "/api/gacha/avatars")).body.avatars.find((a: any) => a.isMe);
+    expect(Object.keys(av.faces)).toEqual(["nico"]);    // 設定がある表情だけ
+    const srcs = av.faces.nico.map((l: any) => l.src);
+    expect(srcs.filter((x: string) => x === "/gacha/parts/starter-mouth.png")).toHaveLength(1);   // 口は差し替わる
+    expect(srcs).toContain(av.layers.find((l: any) => l.src.includes("starter-eyes"))?.src);       // 目は、いま着けているまま
+    expect((await A(h.me, "DELETE", `/api/gacha/admin/parts/${mouth}`)).status).toBe(409);        // 表情で使用中
+    expect((await A(h.me, "PUT", "/api/gacha/admin/expressions/nico", {})).status).toBe(200);
+    expect(Object.keys((await h.call(h.me, "GET", "/api/gacha/avatars")).body.avatars[0].faces)).toEqual([]);
   });
 });

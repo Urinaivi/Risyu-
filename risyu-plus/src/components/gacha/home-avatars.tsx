@@ -6,7 +6,7 @@ import { callApi } from "@/lib/api-client";
 import { CANVAS_H, CANVAS_W, type Layer } from "@/lib/gacha/avatar";
 import { LoginBonus } from "./login-bonus";
 import { Actor, useActor, type Cue } from "./actor";
-import { RescueBanner, useAvatars, useRescue } from "./avatar-data";
+import { RescueBanner, useAvatars, useRescue, type AvatarInfo } from "./avatar-data";
 import { canRoam, nextDelayMs } from "@/lib/gacha/behavior";
 
 type Home = { tickets: number; streak: number; isAdmin?: boolean; quests: { claimed: boolean; done: boolean }[] };
@@ -23,11 +23,12 @@ export function TicketPill({ n }: { n: number }) {
 }
 
 /** 二人の舞台：自分のアバターは自分の動きの段階で、相手のアバターは「見ている人の段階」で動く（相手の連続日数は、動きから分からない） */
-export function Stage({ me, partner, tier, scale, onStrokes }: { me: Layer[]; partner: Layer[] | null; tier: number; scale: number; onStrokes: (n: number) => void }) {
+type Face = { layers: Layer[]; faces?: AvatarInfo["faces"] };
+export function Stage({ me, partner, tier, scale, sad = false, onStrokes }: { me: Face; partner: Face | null; tier: number; scale: number; sad?: boolean; onStrokes: (n: number) => void }) {
   const roam = canRoam(tier);
   const [cueMe, setCueMe] = useState<Cue>();
   const [cueP, setCueP] = useState<Cue>();
-  const a = useActor({ tier, screen: "home", startX: 0.28, roam, cue: cueMe, onStrokes });
+  const a = useActor({ tier, screen: "home", startX: 0.28, roam, cue: cueMe, onStrokes, sad });
   const b = useActor({ tier, screen: "home", startX: 0.72, roam, cue: cueP });
   // 二人のやりとり：手を振る・見つめあう・寄りそう（その場）。段階が高いと、近づく・追いかける・いっしょに遊ぶ
   useEffect(() => {
@@ -65,8 +66,8 @@ export function Stage({ me, partner, tier, scale, onStrokes }: { me: Layer[]; pa
             if (r.width <= W) return;
             a.perform("walk", (e.clientX - r.left - W / 2) / (r.width - W));
           }}>
-          <Actor layers={me} scale={scale} label="あなたのアバター" actor={a} tier={tier} />
-          {partner && <Actor layers={partner} scale={scale} label="相手のアバター" actor={b} tier={tier} />}
+          <Actor layers={me.layers} faces={me.faces} scale={scale} label="あなたのアバター" actor={a} tier={tier} />
+          {partner && <Actor layers={partner.layers} faces={partner.faces} scale={scale} label="相手のアバター" actor={b} tier={tier} />}
         </div>
       </div>
     </div>
@@ -117,7 +118,7 @@ export function GachaHomeCard() {
             <TicketPill n={home.tickets} />
           </div>
           <RescueBanner rescue={r.rescue} restored={r.restored} />
-          <Stage me={me.layers} partner={partner?.layers ?? null} tier={tier} scale={1.5} onStrokes={(n) => void r.report(n)} />
+          <Stage me={me} partner={partner ?? null} sad={!!r.rescue} tier={tier} scale={1.5} onStrokes={(n) => void r.report(n)} />
           <div className="flex justify-around text-center">
             {[me, partner].filter((a): a is NonNullable<typeof a> => !!a).map((a) => (
               <div key={a.userId}>
@@ -161,7 +162,7 @@ export function GachaRoom() {
       {data && me ? (
         <>
           <RescueBanner rescue={r.rescue} restored={r.restored} />
-          <Stage me={me.layers} partner={partner?.layers ?? null} tier={tier} scale={2} onStrokes={(n) => void r.report(n)} />
+          <Stage me={me} partner={partner ?? null} sad={!!r.rescue} tier={tier} scale={2} onStrokes={(n) => void r.report(n)} />
           <div className="flex justify-around text-center">
             {[me, partner].filter((a): a is NonNullable<typeof a> => !!a).map((a) => (
               <div key={a.userId}>

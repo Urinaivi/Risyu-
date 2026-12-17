@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Button, Card, ConfirmButton, ErrorText, Field, Modal, inputClass } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
-import { BODY_IMAGE, CANVAS_H, CANVAS_W, CATEGORY_LABEL, type Placement } from "@/lib/gacha/avatar";
+import { BODY_IMAGE, CANVAS_H, CANVAS_W, CATEGORY_LABEL, FACE_CATS, applyFace, layerList, toggleItem, type Placement } from "@/lib/gacha/avatar";
+import { AvatarStack } from "./avatar-stack";
 import { RARITIES, ratesTotal, type Category, type Rarity, type Rates } from "@/lib/gacha/engine";
 
 type Theme = { id: string; name: string; description: string | null; kind: "event" | "permanent"; imagePath: string | null; startsAt: string; endsAt: string | null; sortOrder: number; published: boolean };
@@ -12,8 +13,9 @@ type Part = { id: string; themeId: string; name: string; description: string | n
 type Settings = { loginBase: number; loginStep: number; loginStepMax: number; milestones: Record<string, number>; questReward: number; questAllBonus: number; salePrices: Record<Rarity, number> };
 type Ev = { id: string; name: string; onDate: string; days: number; tickets: number; recurring: boolean; targetUser: string | null; enabled: boolean };
 type QuestDef = { id: string; label: string; kind: string; reward: number | null; enabled: boolean };
-type Overview = { themes: Theme[]; parts: Part[]; rates: Rates; settings: Settings; events: Ev[]; quests: QuestDef[]; questKinds: { kind: string; label: string }[]; users: { id: string; nickname: string }[] };
-const TABS = ["テーマ", "パーツ", "確率", "ボーナス", "イベント"] as const;
+type Expr = { key: string; label: string; face: Partial<Record<"eyes" | "brow" | "cheek" | "mouth", string | null>> };
+type Overview = { defaultItems: string[]; expressions: Expr[]; themes: Theme[]; parts: Part[]; rates: Rates; settings: Settings; events: Ev[]; quests: QuestDef[]; questKinds: { kind: string; label: string }[]; users: { id: string; nickname: string }[] };
+const TABS = ["テーマ", "パーツ", "アバター", "確率", "ボーナス", "イベント"] as const;
 
 const toLocal = (iso: string | null) => (iso ? new Date(iso).toLocaleString("sv-SE", { timeZone: "Asia/Tokyo" }).replace(" ", "T").slice(0, 16) : "");
 const toIso = (local: string) => (local ? `${local}:00+09:00` : null);
@@ -138,6 +140,7 @@ export function AdminView() {
       </div>
       {tab === "テーマ" && <Themes d={d} reload={load} />}
       {tab === "パーツ" && <Parts d={d} reload={load} />}
+      {tab === "アバター" && <AvatarTab d={d} reload={load} />}
       {tab === "確率" && <RatesTab d={d} reload={load} />}
       {tab === "ボーナス" && <BonusTab d={d} reload={load} />}
       {tab === "イベント" && <Events d={d} reload={load} />}
@@ -195,8 +198,9 @@ function Themes({ d, reload }: TabProps) {
   );
 }
 
-function Parts({ d, reload }: TabProps) {
-  const [theme, setTheme] = useState(d.themes[0]?.id ?? "starter");
+function Parts({ d, reload, starter = false }: TabProps & { starter?: boolean }) {
+  const [themeSel, setTheme] = useState(d.themes[0]?.id ?? "");
+  const theme = starter ? "starter" : themeSel;
   const [edit, setEdit] = useState<Partial<Part> | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const list = d.parts.filter((p) => p.themeId === theme);
@@ -210,15 +214,23 @@ function Parts({ d, reload }: TabProps) {
   }
   return (
     <>
-      <select className={inputClass} aria-label="テーマ" value={theme} onChange={(e) => setTheme(e.target.value)}><option value="starter">初期パーツ（みんなが最初から持っている）</option>{d.themes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
-      {theme !== "starter" && <Button onClick={() => setEdit({ category: "acc", rarity: "N", inPool: true, placement: null })}>＋ パーツを追加</Button>}
+      {!starter && (d.themes.length === 0 ? <p className="text-sm text-muted">先にテーマを作ってください</p> : <select className={inputClass} aria-label="テーマ" value={theme} onChange={(e) => setTheme(e.target.value)}>{d.themes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>)}
+      {(starter || d.themes.length > 0) && <Button onClick={() => setEdit({ category: starter ? "eyes" : "acc", rarity: "N", inPool: !starter, placement: null })}>＋ {starter ? "初期パーツ" : "パーツ"}を追加</Button>}
       <ErrorText message={err} />
-      <p className="text-xs text-muted">SECRETは、テーマごとに専用のパーツとして、レアリティ「SECRET」で登録します。</p>
+      {!starter && <p className="text-xs text-muted">SECRETは、テーマごとに専用のパーツとして、レアリティ「SECRET」で登録します。</p>}
       <ul className="flex flex-col gap-2">
         {list.map((p) => (
           <li key={p.id} className="flex items-center gap-2 rounded-2xl border border-border bg-surface p-2">
             {p.imagePath ? <img src={p.imagePath} alt="" style={{ imageRendering: "pixelated", width: 48, height: 48, objectFit: "contain" }} /> : <span className="h-12 w-12 rounded bg-accent-soft" />}
-            <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold">{p.name}</p><p className="text-xs text-muted">{p.rarity}・{CATEGORY_LABEL[p.category]}・{p.inPool ? "排出する" : "排出しない"}・所持{p.owned}</p></div>
+            <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold">{p.name}</p><p className="text-xs text-muted">{starter ? CATEGORY_LABEL[p.category] : `${p.rarity}・${CATEGORY_LABEL[p.category]}・${p.inPool ? "排出する" : "排出しない"}・所持${p.owned}`}{d.defaultItems.includes(p.id) ? "・初期装備" : ""}</p></div>
+            {starter && <button type="button" aria-pressed={d.defaultItems.includes(p.id)} className={`shrink-0 rounded-full border px-3 py-2 text-xs font-bold ${d.defaultItems.includes(p.id) ? "border-accent bg-accent text-white" : "border-border bg-surface"}`} onClick={async () => {
+              const get = (id: string) => d.parts.find((x) => x.id === id);
+              const r = toggleItem({ items: d.defaultItems }, p, get);
+              if (r.error) { setErr(r.error); return; }
+              setErr(null);
+              const res = await callApi("PUT", "/api/gacha/admin/defaults", { items: r.eq.items });
+              if (res.ok) reload(); else setErr(res.message);
+            }}>初期装備</button>}
             <button type="button" className="btn btn-sm shrink-0 rounded-full border border-border bg-surface px-4 py-2 text-sm font-bold" onClick={() => setEdit(p)}>編集</button>
           </li>
         ))}
@@ -231,7 +243,7 @@ function Parts({ d, reload }: TabProps) {
             <Field label="説明（任意）"><input className={inputClass} maxLength={200} value={edit.description ?? ""} onChange={(e) => setEdit({ ...edit, description: e.target.value })} /></Field>
             <div className="grid grid-cols-2 gap-2">
               <Field label="カテゴリ"><select className={inputClass} value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value as Category })}>{Object.entries(CATEGORY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
-              <Field label="レアリティ"><select className={inputClass} value={edit.rarity} onChange={(e) => setEdit({ ...edit, rarity: e.target.value as Rarity })}>{RARITIES.map((r) => <option key={r}>{r}</option>)}</select></Field>
+              {!starter && <Field label="レアリティ"><select className={inputClass} value={edit.rarity} onChange={(e) => setEdit({ ...edit, rarity: e.target.value as Rarity })}>{RARITIES.map((r) => <option key={r}>{r}</option>)}</select></Field>}
             </div>
             <Field label="絵"><ImageField kind="part" value={edit.imagePath ?? null} onChange={(p, size) => setEdit({ ...edit, imagePath: p, ...(size ? { placement: size.w >= CANVAS_W && size.h >= CANVAS_H ? null : { x: 0, y: 0, w: size.w, h: size.h, rot: 0 } } : {}) })} /></Field>
             <Field label="位置・大きさ・角度（ベースボディに重ねて合わせる）"><PlacementEditor imagePath={edit.imagePath ?? null} category={edit.category ?? "acc"} value={edit.placement ?? null} onChange={(pl) => setEdit({ ...edit, placement: pl })} /></Field>
@@ -446,5 +458,66 @@ function Events({ d, reload }: TabProps) {
         )}
       </Modal>
     </>
+  );
+}
+
+/** アバター管理：初期パーツ・初期装備・表情セット */
+function AvatarTab({ d, reload }: TabProps) {
+  return (
+    <>
+      <Card title="初期パーツ">
+        <p className="mb-2 text-xs text-muted">みんなが最初から持っているパーツです。「初期装備」を押したパーツが、まだ着せ替えを保存していない人の見た目になります（同じカテゴリは1つだけ）。保存済みの人の見た目は変わりません。着けている人・初期装備・表情で使っているパーツは削除できません。</p>
+        <div className="flex flex-col gap-3"><Parts d={d} reload={reload} starter /></div>
+      </Card>
+      <ExpressionsCard d={d} reload={reload} />
+    </>
+  );
+}
+
+const FACE_LABEL: Record<(typeof FACE_CATS)[number], string> = { eyes: "目", brow: "眉毛", cheek: "ほっぺ", mouth: "口" };
+function ExpressionsCard({ d, reload }: TabProps) {
+  const [rows, setRows] = useState<Record<string, Expr["face"]>>(Object.fromEntries(d.expressions.map((e) => [e.key, e.face])));
+  const [err, setErr] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const get = (id: string) => d.parts.find((p) => p.id === id);
+  const base = { items: d.defaultItems };
+  async function save(e: Expr) {
+    setErr(null); setMsg(null);
+    const f = rows[e.key] ?? {};
+    const r = await callApi("PUT", `/api/gacha/admin/expressions/${e.key}`, { eyes: f.eyes ?? null, brow: f.brow ?? null, cheek: f.cheek ?? null, mouth: f.mouth ?? null });
+    if (r.ok) { setMsg(`「${e.label}」を保存しました`); reload(); } else setErr(r.message);
+  }
+  return (
+    <Card title="表情セット">
+      <p className="mb-3 text-xs text-muted">目・眉毛・ほっぺ・口のパーツを選びます。「設定しない」の所は、アバターがいま着けているものがそのまま出ます。ホームでは、なでると「にこっ」、手を振る・踊ると「楽しい」、連続ログインが途切れている間は「かなしい」、何回もつつくと「おこる」→「すねる」になります。</p>
+      <div className="flex flex-col gap-4">
+        {d.expressions.map((e) => {
+          const f = rows[e.key] ?? {};
+          const layers = layerList(applyFace(base, f, get), get);
+          return (
+            <div key={e.key} className="rounded-2xl border border-border p-3">
+              <p className="mb-2 text-sm font-bold">{e.label}</p>
+              <div className="flex flex-col gap-3">
+                <div className="mx-auto shrink-0 overflow-hidden rounded-2xl bg-accent-soft"><AvatarStack layers={layers} scale={1} label={`${e.label}の表情`} /></div>
+                <div className="grid min-w-0 flex-1 grid-cols-1 gap-1">
+                  {FACE_CATS.map((c) => (
+                    <label key={c} className="flex items-center gap-2 text-xs">
+                      <span className="w-14 shrink-0 font-bold">{FACE_LABEL[c]}</span>
+                      <select className={`${inputClass} min-w-0 flex-1`} value={f[c] ?? ""} onChange={(ev) => setRows({ ...rows, [e.key]: { ...f, [c]: ev.target.value || null } })}>
+                        <option value="">設定しない（いま着けているもの）</option>
+                        {d.parts.filter((p) => p.category === c).map((p) => <option key={p.id} value={p.id}>{p.themeId === "starter" ? "初期：" : ""}{p.name}</option>)}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <Button className="mt-2" onClick={() => save(e)}>「{e.label}」を保存</Button>
+            </div>
+          );
+        })}
+      </div>
+      <ErrorText message={err} />
+      {msg && <p role="status" className="mt-2 text-sm text-accent-strong">{msg}</p>}
+    </Card>
   );
 }

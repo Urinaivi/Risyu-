@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import { AvatarStack } from "./avatar-stack";
-import { CANVAS_H, CANVAS_W, type Layer } from "@/lib/gacha/avatar";
+import { CANVAS_H, CANVAS_W, type ExprKey, type Layer } from "@/lib/gacha/avatar";
 import { StrokeCounter, canRoam, nextDelayMs, pickAction, pickEffect, type Action, type Screen } from "@/lib/gacha/behavior";
 
 export type Cue = { n: number; action: Action; x?: number };
@@ -16,8 +16,8 @@ const reduced = (): boolean => typeof window !== "undefined" && window.matchMedi
  *  - アプリが開いていて、見えているあいだだけ動く（隠れたらタイマーを止める。戻っても溜まった分をまとめては動かない）
  *  - 次の行動までは 30秒〜3分のランダム。睡眠は夜（日本時間 22時〜7時）だけ
  *  - 横に動けるのは、動きの段階が高いときだけ（roam=true）。動いても、画面の外には出ない（0〜1 の範囲に収める） */
-export function useActor(o: { tier: number; screen: Screen; startX: number; roam: boolean; cue?: Cue; onStrokes?: (n: number) => void }) {
-  const { tier, screen, roam, cue, onStrokes } = o;
+export function useActor(o: { tier: number; screen: Screen; startX: number; roam: boolean; cue?: Cue; onStrokes?: (n: number) => void; sad?: boolean }) {
+  const { tier, screen, roam, cue, onStrokes, sad } = o;
   const [action, setAction] = useState<Action | null>(null);
   const [x, setX] = useState(o.startX);
   const [face, setFace] = useState<1 | -1>(1);
@@ -30,6 +30,16 @@ export function useActor(o: { tier: number; screen: Screen; startX: number; roam
   const pending = useRef(0);
   const flushT = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const dragging = useRef(false);
+  // 表情：なでられる→にこっ／手を振る・踊る→楽しい／何回もつつく→おこる→すねる。連続ログインが途切れている間は、かなしい
+  const [flash, setFlash] = useState<ExprKey | null>(null);
+  const flashT = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const pokes = useRef<number[]>([]);
+  const show = useCallback((k: ExprKey, ms: number, then?: () => void) => {
+    clearTimeout(flashT.current); setFlash(k);
+    flashT.current = setTimeout(() => { setFlash(null); then?.(); }, ms);
+  }, []);
+  useEffect(() => () => clearTimeout(flashT.current), []);
+  const expr: ExprKey | null = flash ?? (sad ? "sad" : null);
 
   const spawn = useCallback((ch: string) => {
     const id = ++idRef.current;
@@ -51,8 +61,9 @@ export function useActor(o: { tier: number; screen: Screen; startX: number; roam
     }
     setWalkMs(0); setAction(a);
     const e = EFFECT[a]; if (e) spawn(e);
+    if (a === "wave" || a === "dance" || a === "twirl" || a === "sparkle" || a === "coins" || a === "browse") show("fun", HOLD_MS[a] ?? 2800);
     timers.current.end = setTimeout(() => setAction(null), HOLD_MS[a] ?? 2800);
-  }, [roam, spawn]);
+  }, [roam, spawn, show]);
 
   // 自分で動く（段階が0なら何もしない）
   useEffect(() => {
@@ -86,11 +97,17 @@ export function useActor(o: { tier: number; screen: Screen; startX: number; roam
 
   // 撫でる：アバターの上を横になぞる
   const bind = {
-    onPointerDown: (e: PointerEvent<HTMLElement>) => { dragging.current = true; counter.current.reset(); counter.current.move(e.clientX); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* 対応していない端末 */ } },
+    onPointerDown: (e: PointerEvent<HTMLElement>) => {
+      const now = Date.now();
+      pokes.current = [...pokes.current.filter((t) => now - t < 2500), now];
+      if (pokes.current.length >= 5) { pokes.current = []; show("angry", 3000, () => show("sulk", 6000)); }
+      dragging.current = true; counter.current.reset(); counter.current.move(e.clientX); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* 対応していない端末 */ } },
     onPointerMove: (e: PointerEvent<HTMLElement>) => {
       if (!dragging.current) return;
       if (counter.current.move(e.clientX) > 0) {
         spawn(pickEffect(Math.random));
+        pokes.current = [];
+        show("nico", 2500);
         pending.current += 1;
         clearTimeout(flushT.current);
         flushT.current = setTimeout(flush, 1200);
@@ -99,11 +116,11 @@ export function useActor(o: { tier: number; screen: Screen; startX: number; roam
     onPointerUp: () => { dragging.current = false; clearTimeout(flushT.current); flush(); },
     onPointerCancel: () => { dragging.current = false; clearTimeout(flushT.current); flush(); },
   };
-  return { action, x, face, walkMs, fx, bind, perform };
+  return { action, x, face, walkMs, fx, bind, perform, expr };
 }
 
-export function Actor({ layers, scale, label, actor, tier, shift = 0 }: {
-  layers: Layer[]; scale: number; label: string; actor: ReturnType<typeof useActor>; tier: number; shift?: number;
+export function Actor({ layers, faces, scale, label, actor, tier, shift = 0 }: {
+  layers: Layer[]; faces?: Partial<Record<ExprKey, Layer[]>>; scale: number; label: string; actor: ReturnType<typeof useActor>; tier: number; shift?: number;
 }) {
   const { action, x, face, walkMs, fx, bind } = actor;
   const W = CANVAS_W * scale;
@@ -118,7 +135,7 @@ export function Actor({ layers, scale, label, actor, tier, shift = 0 }: {
       }}>
       <span aria-hidden className="pointer-events-none absolute bottom-0 left-1/2 h-3 w-3/4 -translate-x-1/2 rounded-full bg-[#b07a9a]/25 blur-[2px]" />
       <div className={`relative ${cls}`} style={{ transform: face === -1 ? "scaleX(-1)" : undefined }}>
-        <AvatarStack layers={layers} scale={scale} label={label} />
+        <AvatarStack layers={(actor.expr && faces?.[actor.expr]) || layers} scale={scale} label={label} />
       </div>
       {fx.map((f) => (
         <span key={f.id} aria-hidden className="av-fx pointer-events-none absolute -top-2 text-xl" style={{ left: `calc(50% + ${f.dx}px)` }}>{f.ch}</span>

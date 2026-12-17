@@ -267,3 +267,16 @@ export const gachaRescueHandler = api(async (req) => {
   const b = await readJson(req, z.object({ strokes: z.number().int().min(1).max(100) }));
   return json(await g.addRescueStrokes(s.user.id, b.strokes));
 });
+
+export const gachaAdminDefaultsHandler = api(async (req) => {
+  await requireSession(req, { write: true, admin: true });
+  await ad.putDefaultItems((await readJson(req, z.object({ items: z.array(z.string().max(60)).max(40) }))).items);
+  return json({ ok: true });
+});
+export const gachaAdminExpressionHandler = api<{ params: Promise<{ key: string }> }>(async (req, ctx) => {
+  await requireSession(req, { write: true, admin: true });
+  const key = (await ctx.params).key;
+  const id = z.string().max(60).nullable().optional();
+  await ad.putExpression(key, await readJson(req, z.object({ eyes: id, brow: id, cheek: id, mouth: id })));
+  return json({ ok: true });
+});

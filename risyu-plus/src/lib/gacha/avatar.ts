@@ -106,3 +106,21 @@ export function layerList(eq: Equipment, get: (id: string) => PartLite | undefin
   });
   return entries.sort((a, b) => a.band - b.band || a.tie - b.tie).map((e) => e.layer);
 }
+
+// ---------- 表情セット ----------
+export const EXPRESSIONS = [
+  { key: "nico", label: "にこっ" }, { key: "fun", label: "楽しい" }, { key: "sad", label: "かなしい" }, { key: "angry", label: "おこる" }, { key: "sulk", label: "すねる" },
+] as const;
+export type ExprKey = (typeof EXPRESSIONS)[number]["key"];
+export const FACE_CATS = ["eyes", "brow", "cheek", "mouth"] as const;
+export type FaceCat = (typeof FACE_CATS)[number];
+/** 表情で差し替える、目・眉・ほっぺ・口のパーツ（指定しない所は、いま着けているもののまま） */
+export type FaceSet = Partial<Record<FaceCat, string | null>>;
+
+/** 装備に、表情セットを重ねる。指定のあるカテゴリだけ置き換える */
+export function applyFace(eq: Equipment, face: FaceSet, get: (id: string) => PartLite | undefined): Equipment {
+  const cats = FACE_CATS.filter((c) => face[c]);
+  if (cats.length === 0) return eq;
+  const keep = eq.items.filter((id) => { const c = get(id)?.category; return !(c && (cats as readonly string[]).includes(c)); });
+  return { items: [...keep, ...cats.map((c) => face[c] as string)] };
+}

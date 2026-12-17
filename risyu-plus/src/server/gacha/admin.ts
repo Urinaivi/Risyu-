@@ -3,7 +3,8 @@ import { addDays, jstToday } from "../../lib/date";
 import { RARITIES, ratesValid, type Rarity, type Rates } from "../../lib/gacha/engine";
 import { query, withTx, type Tx } from "../db";
 import { ApiError } from "../errors";
-import { ensureStarter } from "./avatar";
+import { EXPRESSIONS, FACE_CATS, STARTER_THEME, validateEquipment, type ExprKey } from "../../lib/gacha/avatar";
+import { allParts, defaultEquipment, ensureStarter, loadExpressions } from "./avatar";
 import { QUEST_KINDS, ensureQuestDay, getRates, getSettings, putSettings, type QuestKind, type Settings } from "./service";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -50,7 +51,11 @@ export async function adminOverview() {
   const users = await query<{ id: string; nickname: string }>(`select id, nickname from public.users order by role`);
   await ensureQuestDay(jstToday());   // 最初の一覧を入れておく
   const quests = await query<{ id: string; label: string; kind: string; reward: number | null; enabled: boolean }>(`select id, label, kind, reward, enabled from public.gacha_quest_defs order by sort_order, id`);
+  const defaultItems = (await defaultEquipment({ query })).items;
+  const expr = await loadExpressions();
   return {
+    defaultItems,
+    expressions: EXPRESSIONS.map((e) => ({ key: e.key, label: e.label, face: expr.find((x) => x.key === e.key)?.face ?? {} })),
     quests: quests.map((q) => ({ id: q.id, label: q.label, kind: q.kind, reward: q.reward, enabled: q.enabled })),
     questKinds: QUEST_KINDS,
     themes: themes.map((t) => ({ id: t.id, name: t.name, description: t.description, kind: t.kind, imagePath: t.image_path, startsAt: t.starts_at.toISOString(), endsAt: t.ends_at?.toISOString() ?? null, sortOrder: t.sort_order, published: t.published })),
@@ -105,9 +110,10 @@ function partArgs(i: PartInput) {
   return [i.themeId, i.name.trim(), i.description?.trim() || null, i.category, i.rarity, i.imagePath || null, LAYER[i.category], i.inPool ?? true, i.placement?.x ?? null, i.placement?.y ?? null, i.placement?.w ?? null, i.placement?.h ?? null, i.placement?.rot ?? null, i.category === "aura" ? (i.auraSolo ?? false) : false];
 }
 export async function createPart(i: PartInput): Promise<string> {
-  const th = await query<{ id: string }>(`select id from public.gacha_themes where id=$1 and id <> 'starter'`, [i.themeId]);
+  const th = await query<{ id: string }>(`select id from public.gacha_themes where id=$1`, [i.themeId]);
   if (th.length === 0) throw nf("テーマ");
   const id = `${i.themeId}-${randomBytes(4).toString("hex")}`.slice(0, 60);
+  if (i.themeId === STARTER_THEME) i = { ...i, rarity: "N", inPool: false };
   const n = (await query<{ n: number }>(`select coalesce(max(sort_order),0)+1 as n from public.gacha_parts where theme_id=$1`, [i.themeId]))[0].n;
   await query(`insert into public.gacha_parts (theme_id,name,description,category,rarity,image_path,layer_order,in_pool,px,py,pw,ph,prot,aura_solo,id,sort_order) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`, [...partArgs(i), id, n]);
   return id;
@@ -121,9 +127,15 @@ export async function updatePart(id: string, i: Omit<PartInput, "themeId">) {
 /** 誰かが持っている・引かれたことがあるパーツは削除できない。「出さない（排出対象から外す）」にしてもらう */
 export async function deletePart(id: string) {
   await withTx(async (tx) => {
-    const used = await tx.query(`select 1 from public.gacha_items where part_id=$1 union all select 1 from public.gacha_draw_history where part_id=$1 union all select 1 from public.gacha_exchange_items where part_id=$1 union all select 1 from public.gacha_sales where part_id=$1 union all select 1 from public.gacha_secret_notices where part_id=$1 limit 1`, [id]);
+    const used = await tx.query(`select 1 from public.gacha_items where part_id=$1 union all select 1 from public.gacha_draw_history where part_id=$1 union all select 1 from public.gacha_exchange_items where part_id=$1 union all select 1 from public.gacha_sales where part_id=$1 union all select 1 from public.gacha_secret_notices where part_id=$1 union all select 1 from public.gacha_expressions where $1 in (eyes_part, brow_part, cheek_part, mouth_part) limit 1`, [id]);
     if (used.length > 0) throw new ApiError("conflict", "このパーツは持っている人・引かれた記録があるので、削除できません。「排出する」をオフにしてください");
-    const r = await tx.query(`delete from public.gacha_parts where id=$1 and theme_id <> 'starter' returning id`, [id]);
+    const st = await tx.query<{ theme_id: string }>(`select theme_id from public.gacha_parts where id=$1`, [id]);
+    if (st[0]?.theme_id === STARTER_THEME) {
+      if ((await defaultEquipment(tx)).items.includes(id)) throw new ApiError("conflict", "初期装備に入っているので、削除できません。先に初期装備から外してください");
+      if ((await tx.query(`select 1 from public.gacha_expressions where $1 in (eyes_part, brow_part, cheek_part, mouth_part) limit 1`, [id])).length > 0) throw new ApiError("conflict", "表情セットで使っているので、削除できません");
+      if ((await tx.query(`select 1 from public.gacha_avatars where equipment::text like $1 union all select 1 from public.gacha_outfits where equipment::text like $1 limit 1`, [`%"${id}"%`])).length > 0) throw new ApiError("conflict", "誰かが着けている・コーデに入れているので、削除できません");
+    }
+    const r = await tx.query(`delete from public.gacha_parts where id=$1 returning id`, [id]);
     if (r.length === 0) throw nf("パーツ");
   });
 }
@@ -219,4 +231,30 @@ export async function updateQuestDef(id: string, i: QuestInput) {
 export async function deleteQuestDef(id: string) {
   const r = await query(`delete from public.gacha_quest_defs where id=$1 returning id`, [id]);
   if (r.length === 0) throw nf("クエスト");
+}
+
+// ---------- アバター管理：初期装備・表情セット ----------
+/** 初期装備を決める（まだ自分のアバターを保存していない人の見た目。保存済みの人は変わらない） */
+export async function putDefaultItems(items: string[]) {
+  await ensureStarter();
+  await withTx(async (tx) => {
+    const parts = await allParts(tx);
+    for (const id of items) if (parts.get(id)?.themeId !== STARTER_THEME) throw new ApiError("bad_request", "初期パーツだけを選べます");
+    const err = validateEquipment({ items }, (id) => parts.get(id), () => true);
+    if (err) throw new ApiError("bad_request", err);
+    await tx.query(`update public.gacha_settings set default_items = $1`, [JSON.stringify(items)]);
+  });
+}
+/** 表情セット：目・眉・ほっぺ・口。空（null）は「いま着けているもの」のまま */
+export async function putExpression(key: string, face: Partial<Record<(typeof FACE_CATS)[number], string | null>>) {
+  if (!EXPRESSIONS.some((e) => e.key === key)) throw nf("表情");
+  const parts = await allParts();
+  for (const c of FACE_CATS) {
+    const id = face[c];
+    if (id && parts.get(id)?.category !== c) throw new ApiError("bad_request", "パーツのカテゴリが合っていません");
+  }
+  await query(
+    `insert into public.gacha_expressions (key, eyes_part, brow_part, cheek_part, mouth_part) values ($1,$2,$3,$4,$5)
+     on conflict (key) do update set eyes_part=excluded.eyes_part, brow_part=excluded.brow_part, cheek_part=excluded.cheek_part, mouth_part=excluded.mouth_part, updated_at=now()`,
+    [key as ExprKey, face.eyes || null, face.brow || null, face.cheek || null, face.mouth || null]);
 }
