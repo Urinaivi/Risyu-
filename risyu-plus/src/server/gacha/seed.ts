@@ -16,10 +16,10 @@ export const SEED_PART_TEMPLATE: { name: string; category: Category; rarity: Rar
   { name: "ふんわりブラウス", category: "top", rarity: "R" },
   { name: "プリーツスカート", category: "bottom", rarity: "R" },
   { name: "リボンシューズ", category: "shoes", rarity: "N" },
-  { name: "リボンカチューシャ", category: "hair_acc", rarity: "R" },
+  { name: "リボンカチューシャ", category: "acc", rarity: "R" },
   { name: "ハートのネックレス", category: "acc", rarity: "SR" },
   { name: "ドレス", category: "onepiece", rarity: "SR" },
-  { name: "ティアラ", category: "hair_acc", rarity: "SSR" },
+  { name: "ティアラ", category: "acc", rarity: "SSR" },
   { name: "ロイヤルドレス", category: "onepiece", rarity: "SSR" },
   { name: "星のステッキ", category: "acc", rarity: "SSR" },
   { name: "にっこりお口", category: "mouth", rarity: "N" },
@@ -33,5 +33,5 @@ export const SEED_PART_TEMPLATE: { name: string; category: Category; rarity: Rar
 
 // 重なりの順番（小さいほど奥）。アバター表示（あとのバッチ）で使う
 export const LAYER_ORDER: Record<Category, number> = {
-  back_hair: 10, cheek: 30, mouth: 40, eyes: 50, front_hair: 60, shoes: 65, onepiece: 70, top: 80, bottom: 90, hair_acc: 105, acc: 110,
+  back_hair: 10, cheek: 30, mouth: 40, eyes: 50, front_hair: 60, shoes: 65, onepiece: 70, top: 80, bottom: 90, brow: 52, aura: 1, acc: 110,
 };

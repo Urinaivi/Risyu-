@@ -4,11 +4,11 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Button, Card, ConfirmButton, ErrorText, Field, Modal, inputClass } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
-import { CATEGORY_LABEL } from "@/lib/gacha/avatar";
+import { BODY_IMAGE, CANVAS_H, CANVAS_W, CATEGORY_LABEL, type Placement } from "@/lib/gacha/avatar";
 import { RARITIES, ratesTotal, type Category, type Rarity, type Rates } from "@/lib/gacha/engine";
 
 type Theme = { id: string; name: string; description: string | null; kind: "event" | "permanent"; imagePath: string | null; startsAt: string; endsAt: string | null; sortOrder: number; published: boolean };
-type Part = { id: string; themeId: string; name: string; description: string | null; category: Category; rarity: Rarity; imagePath: string | null; inPool: boolean; owned: number };
+type Part = { id: string; themeId: string; name: string; description: string | null; category: Category; rarity: Rarity; imagePath: string | null; inPool: boolean; placement: Placement | null; owned: number };
 type Settings = { loginBase: number; loginStep: number; loginStepMax: number; milestones: Record<string, number>; questReward: number; questAllBonus: number };
 type Ev = { id: string; name: string; onDate: string; days: number; tickets: number; recurring: boolean; targetUser: string | null; enabled: boolean };
 type QuestDef = { id: string; label: string; kind: string; reward: number | null; enabled: boolean };
@@ -35,32 +35,92 @@ async function shrinkJpeg(file: File): Promise<string> {
   } finally { URL.revokeObjectURL(url); }
 }
 
-function ImageField({ kind, value, onChange }: { kind: "part" | "theme"; value: string | null; onChange: (p: string | null) => void }) {
+type Size = { w: number; h: number };
+/** 大きい絵は、ベースボディ（143×146）のドット数に合わせて縮小する（PNGのみ。GIFはそのまま送る） */
+async function fitToBody(f: File): Promise<{ data: string; mime: "image/png" | "image/gif"; size: Size }> {
+  const url = URL.createObjectURL(f);
+  try {
+    const im = await new Promise<HTMLImageElement>((ok, ng) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ng; i.src = url; });
+    const size = { w: im.naturalWidth, h: im.naturalHeight };
+    if (f.type === "image/gif") return { data: await readBase64(f), mime: "image/gif", size };
+    const k = Math.min(1, CANVAS_W / size.w, CANVAS_H / size.h);
+    if (k >= 1) return { data: await readBase64(f), mime: "image/png", size };
+    const w = Math.max(1, Math.round(size.w * k)), h = Math.max(1, Math.round(size.h * k));
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const g = c.getContext("2d")!; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high"; g.drawImage(im, 0, 0, w, h);
+    return { data: c.toDataURL("image/png").split(",")[1], mime: "image/png", size: { w, h } };
+  } finally { URL.revokeObjectURL(url); }
+}
+
+function ImageField({ kind, value, onChange }: { kind: "part" | "theme"; value: string | null; onChange: (p: string | null, size?: Size) => void }) {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   async function pick(f: File | undefined) {
     if (!f) return;
     setErr(null); setBusy(true);
     try {
-      const data = kind === "theme" ? await shrinkJpeg(f) : await readBase64(f);
-      const r = await callApi<{ path: string }>("POST", "/api/gacha/admin/images", { mime: kind === "theme" ? "image/jpeg" : "image/png", kind, data });
-      if (r.ok) onChange(r.data.path); else setErr(r.message);
+      let size: Size | undefined;
+      let mime: "image/jpeg" | "image/png" | "image/gif" = "image/jpeg";
+      let data: string;
+      if (kind === "theme") data = await shrinkJpeg(f);
+      else { if (f.type !== "image/png" && f.type !== "image/gif") { setErr("PNGかGIFを選んでください"); setBusy(false); return; } const r = await fitToBody(f); data = r.data; mime = r.mime; size = r.size; }
+      const r = await callApi<{ path: string }>("POST", "/api/gacha/admin/images", { mime, kind, data });
+      if (r.ok) onChange(r.data.path, size); else setErr(r.message);
     } catch { setErr("画像を読み込めませんでした"); }
     setBusy(false);
   }
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-3">
-        {value ? <img src={value} alt="" width={kind === "part" ? 48 : 96} style={{ imageRendering: kind === "part" ? "pixelated" : "auto", maxHeight: 96 }} className="rounded-xl border border-border bg-accent-soft" /> : <span className="text-xs text-muted">画像なし</span>}
+        {value ? <img src={value} alt="" width={kind === "part" ? 48 : 96} style={{ imageRendering: kind === "part" ? "pixelated" : "auto", maxHeight: 96, objectFit: "contain" }} className="rounded-xl border border-border bg-accent-soft" /> : <span className="text-xs text-muted">画像なし</span>}
         <label className="btn rounded-full bg-accent-soft px-3 py-2 text-xs font-bold">{busy ? "送信中…" : "画像を選ぶ"}
-          <input type="file" accept={kind === "part" ? "image/png" : "image/*"} className="sr-only" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} />
+          <input type="file" accept={kind === "part" ? "image/png,image/gif" : "image/*"} className="sr-only" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} />
         </label>
         {value && <button type="button" className="text-xs underline" onClick={() => onChange(null)}>外す</button>}
       </div>
-      {kind === "part" && <p className="text-xs text-muted">64×96ピクセルの透過PNG（共通規格）</p>}
+      {kind === "part" && <p className="text-xs text-muted">透過PNG／GIF（1.5MBまで）。大きい絵は、ベースボディの {CANVAS_W}×{CANVAS_H} ドットに合わせて自動で縮小します（GIFは縮小せず、大きさだけ調整）</p>}
       <ErrorText message={err} />
     </div>
   );
+}
+
+/** パーツの位置・大きさ・角度を、ベースボディに重ねて合わせる（専用編集画面） */
+function PlacementEditor({ imagePath, category, value, onChange }: { imagePath: string | null; category: Category; value: Placement | null; onChange: (p: Placement | null) => void }) {
+  const S = 2;
+  const p = value ?? { x: 0, y: 0, w: CANVAS_W, h: CANVAS_H, rot: 0 };
+  const set = (patch: Partial<Placement>) => onChange({ ...p, ...patch });
+  const num = (k: keyof Placement, label: string, min: number, max: number) => (
+    <label className="flex flex-col text-xs">{label}
+      <input type="number" inputMode="numeric" className={inputClass} min={min} max={max} value={p[k]} onChange={(e) => { const v = Math.round(Number(e.target.value)); if (Number.isFinite(v)) set({ [k]: Math.min(max, Math.max(min, v)) }); }} />
+    </label>
+  );
+  const nudge = (dx: number, dy: number) => set({ x: p.x + dx, y: p.y + dy });
+  const btn = "min-h-11 min-w-11 rounded-xl border border-border bg-surface text-lg font-bold";
+  const behind = category === "aura" || category === "back_hair";
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="relative mx-auto overflow-hidden rounded-2xl border border-border" style={{ width: CANVAS_W * S, height: CANVAS_H * S, background: "linear-gradient(#fff7fa, #ffe3ec)" }}>
+        {behind && imagePath && <PartImg src={imagePath} p={p} S={S} />}
+        <img src={BODY_IMAGE} alt="" draggable={false} className="absolute inset-0" style={{ width: CANVAS_W * S, height: CANVAS_H * S, imageRendering: "pixelated" }} />
+        {!behind && imagePath && <PartImg src={imagePath} p={p} S={S} />}
+      </div>
+      <p className="text-center text-xs text-muted">{value ? "手で決めた位置です" : "位置を決めていないので、キャンバス全体に重ねます"}</p>
+      <div className="mx-auto grid grid-cols-3 gap-1">
+        <span /><button type="button" className={btn} aria-label="上へ" onClick={() => nudge(0, -1)}>↑</button><span />
+        <button type="button" className={btn} aria-label="左へ" onClick={() => nudge(-1, 0)}>←</button>
+        <button type="button" className={btn} aria-label="下へ" onClick={() => nudge(0, 1)}>↓</button>
+        <button type="button" className={btn} aria-label="右へ" onClick={() => nudge(1, 0)}>→</button>
+      </div>
+      <div className="grid grid-cols-5 gap-1">{num("x", "X", -400, 600)}{num("y", "Y", -400, 600)}{num("w", "幅", 1, 800)}{num("h", "高さ", 1, 800)}{num("rot", "角度", -360, 360)}</div>
+      <div className="flex gap-2">
+        <button type="button" className="min-h-11 flex-1 rounded-xl border border-border text-xs font-bold" onClick={() => onChange({ x: 0, y: 0, w: CANVAS_W, h: CANVAS_H, rot: 0 })}>全体に合わせる</button>
+        <button type="button" className="min-h-11 flex-1 rounded-xl border border-border text-xs font-bold" onClick={() => onChange(null)}>位置を決めない</button>
+      </div>
+    </div>
+  );
+}
+function PartImg({ src, p, S }: { src: string; p: Placement; S: number }) {
+  return <img src={src} alt="" draggable={false} onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} className="absolute" style={{ left: p.x * S, top: p.y * S, width: p.w * S, height: p.h * S, transform: p.rot ? `rotate(${p.rot}deg)` : undefined, imageRendering: "pixelated", opacity: 0.92 }} />;
 }
 
 export function AdminView() {
@@ -136,29 +196,28 @@ function Themes({ d, reload }: TabProps) {
 }
 
 function Parts({ d, reload }: TabProps) {
-  const [theme, setTheme] = useState(d.themes[0]?.id ?? "");
+  const [theme, setTheme] = useState(d.themes[0]?.id ?? "starter");
   const [edit, setEdit] = useState<Partial<Part> | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const list = d.parts.filter((p) => p.themeId === theme);
   async function save() {
     if (!edit) return;
     setErr(null);
-    const body = { themeId: theme, name: edit.name ?? "", description: edit.description || null, category: edit.category ?? "acc", rarity: edit.rarity ?? "N", imagePath: edit.imagePath ?? null, inPool: edit.inPool ?? true };
+    const body = { themeId: theme, name: edit.name ?? "", description: edit.description || null, category: edit.category ?? "acc", rarity: edit.rarity ?? "N", imagePath: edit.imagePath ?? null, inPool: edit.inPool ?? true, placement: edit.placement ?? null };
     const r = edit.id ? await callApi("PATCH", `/api/gacha/admin/parts/${edit.id}`, body) : await callApi("POST", "/api/gacha/admin/parts", body);
     if (!r.ok) { setErr(r.message); return; }
     setEdit(null); reload();
   }
-  if (d.themes.length === 0) return <p className="text-sm text-muted">先にテーマを作ってください</p>;
   return (
     <>
-      <select className={inputClass} aria-label="テーマ" value={theme} onChange={(e) => setTheme(e.target.value)}>{d.themes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
-      <Button onClick={() => setEdit({ category: "acc", rarity: "N", inPool: true })}>＋ パーツを追加</Button>
+      <select className={inputClass} aria-label="テーマ" value={theme} onChange={(e) => setTheme(e.target.value)}><option value="starter">初期パーツ（みんなが最初から持っている）</option>{d.themes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
+      {theme !== "starter" && <Button onClick={() => setEdit({ category: "acc", rarity: "N", inPool: true, placement: null })}>＋ パーツを追加</Button>}
       <ErrorText message={err} />
       <p className="text-xs text-muted">SECRETは、テーマごとに専用のパーツとして、レアリティ「SECRET」で登録します。</p>
       <ul className="flex flex-col gap-2">
         {list.map((p) => (
           <li key={p.id} className="flex items-center gap-2 rounded-2xl border border-border bg-surface p-2">
-            {p.imagePath ? <img src={p.imagePath} alt="" width={32} height={48} style={{ imageRendering: "pixelated" }} /> : <span className="h-12 w-8 rounded bg-accent-soft" />}
+            {p.imagePath ? <img src={p.imagePath} alt="" style={{ imageRendering: "pixelated", width: 48, height: 48, objectFit: "contain" }} /> : <span className="h-12 w-12 rounded bg-accent-soft" />}
             <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold">{p.name}</p><p className="text-xs text-muted">{p.rarity}・{CATEGORY_LABEL[p.category]}・{p.inPool ? "排出する" : "排出しない"}・所持{p.owned}</p></div>
             <button type="button" className="btn btn-sm shrink-0 rounded-full border border-border bg-surface px-4 py-2 text-sm font-bold" onClick={() => setEdit(p)}>編集</button>
           </li>
@@ -174,11 +233,12 @@ function Parts({ d, reload }: TabProps) {
               <Field label="カテゴリ"><select className={inputClass} value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value as Category })}>{Object.entries(CATEGORY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
               <Field label="レアリティ"><select className={inputClass} value={edit.rarity} onChange={(e) => setEdit({ ...edit, rarity: e.target.value as Rarity })}>{RARITIES.map((r) => <option key={r}>{r}</option>)}</select></Field>
             </div>
-            <Field label="絵"><ImageField kind="part" value={edit.imagePath ?? null} onChange={(p) => setEdit({ ...edit, imagePath: p })} /></Field>
-            <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={edit.inPool ?? true} onChange={(e) => setEdit({ ...edit, inPool: e.target.checked })} />ガチャで排出する</label>
+            <Field label="絵"><ImageField kind="part" value={edit.imagePath ?? null} onChange={(p, size) => setEdit({ ...edit, imagePath: p, ...(size ? { placement: size.w >= CANVAS_W && size.h >= CANVAS_H ? null : { x: 0, y: 0, w: size.w, h: size.h, rot: 0 } } : {}) })} /></Field>
+            <Field label="位置・大きさ・角度（ベースボディに重ねて合わせる）"><PlacementEditor imagePath={edit.imagePath ?? null} category={edit.category ?? "acc"} value={edit.placement ?? null} onChange={(pl) => setEdit({ ...edit, placement: pl })} /></Field>
+            {theme !== "starter" && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={edit.inPool ?? true} onChange={(e) => setEdit({ ...edit, inPool: e.target.checked })} />ガチャで排出する</label>}
             <ErrorText message={err} />
             <Button onClick={save} disabled={!(edit.name ?? "").trim()}>保存</Button>
-            {edit.id && <ConfirmButton label="このパーツを削除" message="削除しますか？（持っている人・引かれた記録があるパーツは削除できません）" confirmLabel="削除する" onConfirm={async () => { const r = await callApi("DELETE", `/api/gacha/admin/parts/${edit.id}`); if (r.ok) { setEdit(null); reload(); } else setErr(r.message); }} />}
+            {edit.id && theme !== "starter" && <ConfirmButton label="このパーツを削除" message="削除しますか？（持っている人・引かれた記録があるパーツは削除できません）" confirmLabel="削除する" onConfirm={async () => { const r = await callApi("DELETE", `/api/gacha/admin/parts/${edit.id}`); if (r.ok) { setEdit(null); reload(); } else setErr(r.message); }} />}
           </div>
         )}
       </Modal>

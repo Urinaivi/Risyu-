@@ -29,7 +29,7 @@ export async function renderResultImage(themeName: string, pulls: Pull[]): Promi
     g.fillStyle = "#ffffff"; g.beginPath(); g.roundRect(x, y, cw, ch, 18); g.fill();
     g.lineWidth = 4; g.strokeStyle = RC[p.rarity] ?? "#ccc"; g.stroke();
     const im = imgs[i];
-    if (im) { const s = Math.floor((ch - 70) / 96); const w = 64 * s, h = 96 * s; g.imageSmoothingEnabled = false; g.drawImage(im, x + (cw - w) / 2, y + 12, w, h); }
+    if (im) { const box = ch - 70; const k = Math.min(box / im.height, (cw - 8) / im.width); const w = im.width * k, h = im.height * k; g.imageSmoothingEnabled = false; g.drawImage(im, x + (cw - w) / 2, y + 12 + (box - h) / 2, w, h); }
     g.textAlign = "center"; g.fillStyle = RC[p.rarity] ?? "#888"; g.font = `bold 15px ${font}`;
     g.fillText(p.rarity + (p.isNew ? "  NEW" : ""), x + cw / 2, y + ch - 36);
     g.fillStyle = "#4a3340"; g.font = `13px ${font}`; g.fillText(p.name.slice(0, 12), x + cw / 2, y + ch - 14);

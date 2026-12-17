@@ -43,7 +43,7 @@ describe("管理画面（りなだけ）", () => {
     const [n, r, sr, ssr] = [await mk("N"), await mk("R"), await mk("SR"), await mk("SSR")];
     await h.q(`insert into public.gacha_wallets (user_id,tickets) values ($1,5000) on conflict (user_id) do update set tickets=5000`, [h.me.id]);
     const d = await A(h.me, "POST", "/api/gacha/draw", { themeId: t, count: 10, requestId: randomUUID() });
-    expect(d.status).toBe(200);
+    expect(d.status, JSON.stringify(d.body)).toBe(200);
     const got = d.body.pulls[0].partId;
     expect([n, r, sr, ssr]).toContain(got);
     expect((await A(h.me, "DELETE", `/api/gacha/admin/parts/${got}`)).status).toBe(409);
@@ -68,10 +68,15 @@ describe("管理画面（りなだけ）", () => {
 });
 
 describe("画像の登録", () => {
-  it("パーツは64×96の透過PNGだけ。テーマ画像はJPEG/PNG。形式違い・大きすぎはだめ。登録した画像はログイン中だけ見られる", async () => {
+  it("パーツは透過PNG／GIF（大きさ自由・1.5MBまで）。テーマ画像はJPEG/PNG。形式違い・大きすぎはだめ。登録した画像はログイン中だけ見られる", async () => {
     const up = (b: any) => A(h.me, "POST", "/api/gacha/admin/images", b);
     expect((await up({ mime: "image/png", kind: "part", data: png(64, 96) })).status).toBe(201);
-    expect((await up({ mime: "image/png", kind: "part", data: png(100, 100) })).status).toBe(400);
+    expect((await up({ mime: "image/png", kind: "part", data: png(1000, 1200) })).status).toBe(201);
+    const gif = Buffer.concat([Buffer.from("GIF89a"), Buffer.alloc(200, 3)]).toString("base64");
+    expect((await up({ mime: "image/gif", kind: "part", data: gif })).status).toBe(201);
+    expect((await up({ mime: "image/gif", kind: "theme", data: gif })).status).toBe(400);
+    expect((await up({ mime: "image/gif", kind: "part", data: png(10, 10) })).status).toBe(400);
+    expect((await up({ mime: "image/png", kind: "part", data: Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(1_600_000, 1)]).toString("base64") })).status).toBe(400);
     expect((await up({ mime: "image/jpeg", kind: "part", data: jpg })).status).toBe(400);
     expect((await up({ mime: "image/png", kind: "theme", data: jpg })).status).toBe(400);
     const t = await up({ mime: "image/jpeg", kind: "theme", data: jpg });
@@ -117,5 +122,22 @@ describe("イベント・記念日・誕生日のプレゼント", () => {
     await A(h.me, "PATCH", `/api/gacha/admin/events/${ev}`, body({ tickets: 999 }));
     expect((await A(h.me, "POST", `/api/gacha/events/${ev}/claim`, {})).status).toBe(409);
     expect((await A(h.me, "DELETE", `/api/gacha/admin/events/${past}`)).status).toBe(200);
+  });
+});
+
+describe("パーツの位置・初期パーツの編集", () => {
+  it("位置・大きさ・角度を保存でき、アバター表示に反映される。初期パーツも編集できるが削除・排出はできない", async () => {
+    await h.call(h.me, "GET", "/api/gacha/admin/overview");
+    const ov = (await A(h.me, "GET", "/api/gacha/admin/overview")).body;
+    const st = ov.parts.find((p: any) => p.id === "starter-front");
+    expect(st).toBeTruthy();
+    const upd = await A(h.me, "PATCH", "/api/gacha/admin/parts/starter-front", { themeId: "starter", name: "はじめの前髪", category: "front_hair", rarity: "N", imagePath: st.imagePath, inPool: true, placement: { x: 10, y: 20, w: 30, h: 40, rot: 15 } });
+    expect(upd.status).toBe(200);
+    const row = (await h.q(`select name, in_pool, px, py, pw, ph, prot from public.gacha_parts where id='starter-front'`))[0];
+    expect(row).toMatchObject({ name: "はじめの前髪", in_pool: false, px: 10, py: 20, pw: 30, ph: 40, prot: 15 });
+    const av = (await h.call(h.me, "GET", "/api/gacha/avatars")).body.avatars.find((a: any) => a.isMe);
+    expect(av.layers.find((l: any) => l.src === st.imagePath)).toMatchObject({ x: 10, y: 20, w: 30, h: 40, rot: 15, fit: false });
+    expect((await A(h.me, "DELETE", "/api/gacha/admin/parts/starter-front")).status).toBe(404);
+    expect((await A(h.partner, "PATCH", "/api/gacha/admin/parts/starter-front", { themeId: "starter", name: "x", category: "front_hair", rarity: "N" })).status).toBe(403);
   });
 });

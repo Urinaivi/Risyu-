@@ -13,7 +13,7 @@ type Data = { partner: { nickname: string } | null; incoming: Ex[]; outgoing: Ex
 const STATUS: Record<string, string> = { completed: "成立", declined: "ことわった", cancelled: "取り消し" };
 
 function Chip({ p, qty, on, onClick }: { p: P; qty?: number; on?: boolean; onClick?: () => void }) {
-  const body = (<>{p.imagePath && <img src={p.imagePath} alt="" width={36} height={54} style={{ imageRendering: "pixelated", width: 36, height: 54 }} />}<span className="text-[10px] font-bold">{p.rarity}</span><span className="w-full truncate text-center text-[10px]">{p.name}</span>{qty !== undefined && <span className="text-[10px] text-muted">×{qty}</span>}</>);
+  const body = (<>{p.imagePath && <img src={p.imagePath} alt="" style={{ imageRendering: "pixelated", objectFit: "contain", width: 44, height: 44 }} />}<span className="text-[10px] font-bold">{p.rarity}</span><span className="w-full truncate text-center text-[10px]">{p.name}</span>{qty !== undefined && <span className="text-[10px] text-muted">×{qty}</span>}</>);
   const cls = `flex w-20 shrink-0 flex-col items-center rounded-2xl border-2 bg-surface p-1 ${on ? "border-accent ring-2 ring-accent" : "border-border"}`;
   return onClick ? <button type="button" aria-pressed={on} onClick={onClick} className={cls}>{body}</button> : <div className={cls}>{body}</div>;
 }

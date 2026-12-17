@@ -1,12 +1,13 @@
 import { addDays, jstToday } from "../../lib/date";
 import {
-  DEFAULT_EQUIPMENT, MAX_OUTFITS, STARTER_THEME, layerList, normalizeEquipment, validateEquipment,
+  DEFAULT_EQUIPMENT, MAX_OUTFIT_NAME, STARTER_THEME, layerList, normalizeEquipment, validateEquipment,
   type Equipment, type PartLite,
 } from "../../lib/gacha/avatar";
 import type { Category, Rarity } from "../../lib/gacha/engine";
 import { query, withTx, type Tx } from "../db";
 import { ApiError } from "../errors";
 import { SALE_PRICE } from "../../lib/gacha/trade";
+import type { Layer, Placement } from "../../lib/gacha/avatar";
 import { motionTier } from "../../lib/gacha/behavior";
 import { ensureSeed, rescueStatus } from "./service";
 
@@ -38,10 +39,10 @@ export async function ensureStarter(): Promise<void> {
   starterDone = true;
 }
 
-type PartRow = { id: string; theme_id: string; name: string; description: string | null; category: Category; rarity: Rarity; image_path: string | null; layer_order: number; in_pool: boolean };
-export type PartView = { id: string; themeId: string; name: string; description: string | null; category: Category; rarity: Rarity; imagePath: string | null; layerOrder: number };
-const pv = (r: PartRow): PartView => ({ id: r.id, themeId: r.theme_id, name: r.name, description: r.description, category: r.category, rarity: r.rarity, imagePath: r.image_path, layerOrder: r.layer_order });
-const SEL = `id, theme_id, name, description, category, rarity, image_path, layer_order, in_pool`;
+type PartRow = { id: string; theme_id: string; name: string; description: string | null; category: Category; rarity: Rarity; image_path: string | null; layer_order: number; in_pool: boolean; px: number | null; py: number | null; pw: number | null; ph: number | null; prot: number | null };
+export type PartView = { id: string; themeId: string; name: string; description: string | null; category: Category; rarity: Rarity; imagePath: string | null; placement: Placement | null };
+const pv = (r: PartRow): PartView => ({ id: r.id, themeId: r.theme_id, name: r.name, description: r.description, category: r.category, rarity: r.rarity, imagePath: r.image_path, placement: r.px === null || r.py === null || r.pw === null || r.ph === null ? null : { x: r.px, y: r.py, w: r.pw, h: r.ph, rot: r.prot ?? 0 } });
+const SEL = `id, theme_id, name, description, category, rarity, image_path, layer_order, in_pool, px, py, pw, ph, prot`;
 
 export async function allParts(q: Pick<Tx, "query"> = { query }): Promise<Map<string, PartView>> {
   return new Map((await q.query<PartRow>(`select ${SEL} from public.gacha_parts`)).map((r) => [r.id, pv(r)]));
@@ -61,7 +62,7 @@ export async function loadEquipment(q: Pick<Tx, "query">, userId: string) {
 }
 
 // motion と rescue は、本人の分だけ返す。相手の分は、相手に見せない（内部の仕組みなので）
-export type AvatarView = { userId: string; nickname: string; avatarName: string | null; streak: number; layers: string[]; isMe: boolean; motion?: number; rescue?: { strokes: number; target: number } | null };
+export type AvatarView = { userId: string; nickname: string; avatarName: string | null; streak: number; layers: Layer[]; isMe: boolean; motion?: number; rescue?: { strokes: number; target: number } | null };
 
 export async function getAvatars(userId: string, now = new Date()): Promise<{ avatars: AvatarView[] }> {
   await ensureStarter();
@@ -96,7 +97,6 @@ export async function getDress(userId: string) {
     defaultEquipment: DEFAULT_EQUIPMENT,
     owned,
     outfits: outfits.map((o) => ({ id: o.id, name: o.name, equipment: normalizeEquipment(o.equipment) })),
-    maxOutfits: MAX_OUTFITS,
   };
 }
 
@@ -107,7 +107,7 @@ async function check(tx: Pick<Tx, "query">, userId: string, eq: Equipment) {
   if (err) throw new ApiError("bad_request", err);
   // 交換中のアイテムは装備できない（手元に、交換で押さえられていない分が1個必要）
   const res = await reservedCounts(tx, userId);
-  for (const id of new Set<string>([...Object.values(eq.slots).filter((v): v is string => !!v), ...eq.acc])) {
+  for (const id of new Set<string>(eq.items)) {
     if ((counts.get(id) ?? 0) - (res.get(id) ?? 0) < 1) throw new ApiError("conflict", `「${parts.get(id)?.name ?? id}」は交換中なので、装備できません`);
   }
 }
@@ -140,12 +140,15 @@ export async function addOutfit(userId: string, name: string, equipment: unknown
       [userId, name.trim(), JSON.stringify(eq)]);
     return { id: r[0].id, name: name.trim(), equipment: eq };
   } catch (e) {
-    if ((e as { code?: string }).code === "23514") throw new ApiError("conflict", `コーデは${MAX_OUTFITS}種類までです。使わないものを消してください`);
+    if ((e as { code?: string }).code === "23505") throw new ApiError("conflict", "同じ名前のコーデがあります。別の名前にしてください");
     throw e;
   }
 }
 export async function renameOutfit(userId: string, id: string, name: string) {
-  const r = await query(`update public.gacha_outfits set name=$3 where id=$1 and user_id=$2 returning id`, [idOf(id, "コーデ"), userId, name.trim()]);
+  if (name.trim().length < 1 || name.trim().length > MAX_OUTFIT_NAME) throw new ApiError("bad_request", `コーデ名は1〜${MAX_OUTFIT_NAME}文字にしてください`);
+  let r: unknown[];
+  try { r = await query(`update public.gacha_outfits set name=$3 where id=$1 and user_id=$2 returning id`, [idOf(id, "コーデ"), userId, name.trim()]); }
+  catch (e) { if ((e as { code?: string }).code === "23505") throw new ApiError("conflict", "同じ名前のコーデがあります。別の名前にしてください"); throw e; }
   if (r.length === 0) throw new ApiError("not_found", "コーデが見つかりません");
 }
 export async function deleteOutfit(userId: string, id: string) {
@@ -214,7 +217,7 @@ export async function reservedCounts(q: Pick<Tx, "query">, userId: string, excep
 export async function holdings(q: Pick<Tx, "query">, userId: string, exceptId?: string): Promise<Map<string, Holding>> {
   const have = await q.query<{ part_id: string; count: number }>(`select part_id, count from public.gacha_items where user_id=$1`, [userId]);
   const eq = (await loadEquipment(q, userId)).equipment;
-  const worn = new Set<string>([...Object.values(eq.slots).filter((v): v is string => !!v), ...eq.acc]);
+  const worn = new Set<string>(eq.items);
   const res = await reservedCounts(q, userId, exceptId);
   const m = new Map<string, Holding>();
   for (const r of have) {

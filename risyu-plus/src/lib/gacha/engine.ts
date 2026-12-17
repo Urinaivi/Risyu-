@@ -4,9 +4,9 @@ export const RARITIES: Rarity[] = ["N", "R", "SR", "SSR", "SECRET"];
 export const RARITY_ORDER: Record<Rarity, number> = { N: 0, R: 1, SR: 2, SSR: 3, SECRET: 4 };
 
 export type Category =
-  | "back_hair" | "front_hair" | "eyes" | "mouth" | "cheek" | "top" | "bottom"
-  | "onepiece" | "shoes" | "hair_acc" | "acc";
-export const CATEGORIES: Category[] = ["back_hair", "front_hair", "eyes", "mouth", "cheek", "top", "bottom", "onepiece", "shoes", "hair_acc", "acc"];
+  | "back_hair" | "front_hair" | "eyes" | "brow" | "mouth" | "cheek" | "top" | "bottom"
+  | "onepiece" | "shoes" | "acc" | "aura";
+export const CATEGORIES: Category[] = ["back_hair", "front_hair", "eyes", "brow", "mouth", "cheek", "top", "bottom", "onepiece", "shoes", "acc", "aura"];
 
 export type Item = { id: string; themeId: string; name: string; category: Category; rarity: Rarity };
 export type RateTable = Record<Rarity, number>;

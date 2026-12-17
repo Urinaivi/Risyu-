@@ -1,11 +1,18 @@
 /* eslint-disable @next/next/no-img-element */
-// アバター：同じ大きさ（64×96）のパーツ画像を、下から順に重ねるだけ。パーツは透過PNGなので、差し替えは画像を置き換えるだけで済む。
-export function AvatarStack({ layers, scale = 2, label }: { layers: string[]; scale?: number; label?: string }) {
+import { CANVAS_H, CANVAS_W, type Layer } from "@/lib/gacha/avatar";
+
+// アバター：143×146 のキャンバスに、下から順にパーツを重ねる。位置・大きさ・角度は管理者が決めた値（ユーザーは動かせない）。
+// 画像が読み込めなかったパーツだけ消えて、ほかは表示される。
+export function AvatarStack({ layers, scale = 2, label }: { layers: Layer[]; scale?: number; label?: string }) {
   return (
-    <div role="img" aria-label={label ?? "アバター"} className="relative shrink-0" style={{ width: 64 * scale, height: 96 * scale }}>
-      {layers.map((src, i) => (
-        <img key={src + i} src={src} alt="" draggable={false} className="pointer-events-none absolute inset-0 select-none"
-          style={{ width: 64 * scale, height: 96 * scale, imageRendering: "pixelated" }} />
+    <div role="img" aria-label={label ?? "アバター"} className="relative shrink-0" style={{ width: CANVAS_W * scale, height: CANVAS_H * scale }}>
+      {layers.map((l, i) => (
+        <img key={l.src + i} src={l.src} alt="" draggable={false} className="pointer-events-none absolute select-none"
+          onError={(e) => { e.currentTarget.style.visibility = "hidden"; }}
+          style={{
+            left: l.x * scale, top: l.y * scale, width: l.w * scale, height: l.h * scale,
+            transform: l.rot ? `rotate(${l.rot}deg)` : undefined, objectFit: l.fit ? "contain" : "fill", imageRendering: "pixelated",
+          }} />
       ))}
     </div>
   );

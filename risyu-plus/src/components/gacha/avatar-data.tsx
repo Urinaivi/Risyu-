@@ -1,8 +1,9 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { callApi } from "@/lib/api-client";
+import type { Layer } from "@/lib/gacha/avatar";
 
-export type AvatarInfo = { userId: string; nickname: string; avatarName: string | null; streak: number; layers: string[]; isMe: boolean; motion?: number; rescue?: { strokes: number; target: number } | null };
+export type AvatarInfo = { userId: string; nickname: string; avatarName: string | null; streak: number; layers: Layer[]; isMe: boolean; motion?: number; rescue?: { strokes: number; target: number } | null };
 export type AvatarsData = { avatars: AvatarInfo[]; incomingExchanges: number; secrets: { nickname: string; partName: string; at: string }[] };
 
 /** 二人のアバターを読み込む。everyMs を渡すと、見えているあいだだけ、その間隔で読み直す（相手の着替えが反映される） */

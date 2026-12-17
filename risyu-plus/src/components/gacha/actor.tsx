@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import { AvatarStack } from "./avatar-stack";
+import { CANVAS_H, CANVAS_W, type Layer } from "@/lib/gacha/avatar";
 import { StrokeCounter, canRoam, nextDelayMs, pickAction, pickEffect, type Action, type Screen } from "@/lib/gacha/behavior";
 
 export type Cue = { n: number; action: Action; x?: number };
@@ -102,15 +103,15 @@ export function useActor(o: { tier: number; screen: Screen; startX: number; roam
 }
 
 export function Actor({ layers, scale, label, actor, tier, shift = 0 }: {
-  layers: string[]; scale: number; label: string; actor: ReturnType<typeof useActor>; tier: number; shift?: number;
+  layers: Layer[]; scale: number; label: string; actor: ReturnType<typeof useActor>; tier: number; shift?: number;
 }) {
   const { action, x, face, walkMs, fx, bind } = actor;
-  const W = 64 * scale;
+  const W = CANVAS_W * scale;
   const cls = action ? `av-${action}` : tier >= 1 ? "av-idle" : "";
   return (
     <div className="pointer-events-auto absolute bottom-0 touch-pan-y select-none" {...bind}
       style={{
-        width: W, height: 96 * scale, cursor: "pointer",
+        width: W, height: CANVAS_H * scale, cursor: "pointer",
         left: `calc((100% - ${W}px) * ${x})`,
         transition: walkMs ? `left ${walkMs}ms linear` : "transform .6s ease",
         transform: shift ? `translateX(${shift}%)` : undefined,

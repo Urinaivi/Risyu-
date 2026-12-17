@@ -5,15 +5,15 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { Button, ConfirmButton, ErrorText, Modal, inputClass } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
 import {
-  CATEGORY_LABEL, equippedIds, isEquipped, layerList, toggleItem, type Equipment, type PartLite,
+  CATEGORY_LABEL, DRESS_TABS, equippedIds, isEquipped, layerList, toggleItem, type Equipment, type PartLite,
 } from "@/lib/gacha/avatar";
 import type { Category, Rarity } from "@/lib/gacha/engine";
 import { AvatarStack } from "./avatar-stack";
 
 type Part = PartLite & { name: string; rarity: Rarity; count?: number };
 type Outfit = { id: string; name: string; equipment: Equipment };
-type Dress = { avatarName: string | null; equipment: Equipment; defaultEquipment: Equipment; owned: Part[]; outfits: Outfit[]; maxOutfits: number };
-const CATS = Object.keys(CATEGORY_LABEL) as Category[];
+type Dress = { avatarName: string | null; equipment: Equipment; defaultEquipment: Equipment; owned: Part[]; outfits: Outfit[] };
+const CATS = DRESS_TABS;
 const RC: Record<Rarity, string> = { N: "text-muted", R: "text-sky-600", SR: "text-fuchsia-600", SSR: "text-amber-600", SECRET: "text-violet-600" };
 
 function Inner() {
@@ -43,7 +43,7 @@ function Inner() {
       if (tryId) {
         const dex = await callApi<{ parts: Part[] }>("GET", "/api/gacha/dex");
         tp = (dex.ok ? dex.data.parts.find((p) => p.id === tryId) : null) ?? null;
-        if (tp && !isEquipped(start, tp.id)) start = toggleItem(start, tp).eq;
+        if (tp && !isEquipped(start, tp.id)) start = toggleItem(start, tp, (id) => (r.data.owned.find((o) => o.id === id) ?? (id === tp!.id ? tp! : undefined))).eq;
         if (tp) setCat(tp.category);
       }
       if (!alive) return;
@@ -86,7 +86,7 @@ function Inner() {
   if (!data || !eq) return err ? <ErrorText message={err} /> : <p className="py-10 text-center text-sm text-muted">読み込み中…</p>;
 
   const apply = (next: Equipment) => { setUndo((u) => [...u.slice(-49), eq]); setEq(next); };
-  const pick = (p: Part) => { const r = toggleItem(eq, p); setMsg(r.error ?? null); if (!r.error) apply(r.eq); };
+  const pick = (p: Part) => { const r = toggleItem(eq, p, (id) => parts.get(id)); setMsg(r.error ?? null); if (!r.error) apply(r.eq); };
   async function save(): Promise<boolean> {
     if (!eq || unowned.length > 0) return false;
     setBusy(true); setErr(null);
@@ -129,7 +129,7 @@ function Inner() {
       <div className="grid grid-cols-3 gap-2">
         <Button onClick={() => save()} busy={busy} disabled={(!dirty && !nameDirty) || unowned.length > 0}>保存</Button>
         <Button variant="ghost" disabled={undo.length === 0} onClick={() => { setEq(undo[undo.length - 1]); setUndo(undo.slice(0, -1)); }}>戻す</Button>
-        <Button variant="ghost" onClick={() => apply(data.defaultEquipment)}>初期状態</Button>
+        <Button variant="ghost" onClick={() => apply({ items: [] })}>全部はずす</Button>
       </div>
       {unowned.length > 0 && <p role="status" className="rounded-2xl bg-accent-soft p-2 text-center text-sm">試着中のパーツは持っていないので、保存できません。外すか、ガチャで集めてね</p>}
       <ErrorText message={err} />
@@ -139,14 +139,15 @@ function Inner() {
           <button key={c} type="button" onClick={() => setCat(c)} className={`min-h-11 shrink-0 rounded-full px-3 text-sm font-bold ${c === cat ? "bg-accent text-white" : "bg-accent-soft"}`}>{CATEGORY_LABEL[c]}</button>
         ))}
       </div>
-      {(cat === "acc" || cat === "hair_acc") && <p className="text-xs text-muted">アクセサリー {eq.acc.length}/6</p>}
+      {cat === "acc" && <p className="text-xs text-muted">アクセサリー {eq.items.filter((id) => parts.get(id)?.category === "acc").length}/6</p>}
       {list.length === 0 && <p className="py-6 text-center text-sm text-muted">このカテゴリのパーツは、まだありません。ガチャで集めよう！</p>}
       <div className="grid grid-cols-4 gap-2">
         {list.map((p) => (
           <button key={p.id} type="button" aria-pressed={isEquipped(eq, p.id)} onClick={() => pick(p)}
             className={`flex flex-col items-center rounded-2xl border-2 bg-surface p-1 ${isEquipped(eq, p.id) ? "border-accent ring-2 ring-accent" : "border-border"}`}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            {p.imagePath && <img src={p.imagePath} alt="" width={48} height={72} style={{ imageRendering: "pixelated", width: 48, height: 72 }} />}
+            {p.imagePath && <img src={p.imagePath} alt="" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} style={{ imageRendering: "pixelated", width: 56, height: 56, objectFit: "contain" }} />}
+            {isEquipped(eq, p.id) && <span className="text-[10px] font-bold text-accent-strong">着用中</span>}
             <span className={`text-[10px] font-bold ${RC[p.rarity]}`}>{p.rarity}</span>
             <span className="w-full truncate text-center text-[10px]">{p.name}</span>
             {!owned.has(p.id) && <span className="text-[10px] text-muted">試着中</span>}
@@ -154,16 +155,16 @@ function Inner() {
         ))}
       </div>
 
-      <Modal open={outfitsOpen} onClose={() => setOutfitsOpen(false)} title={`コーデ（${data.outfits.length}/${data.maxOutfits}）`}>
+      <Modal open={outfitsOpen} onClose={() => setOutfitsOpen(false)} title={`コーデ（${data.outfits.length}）`}>
         <div className="mb-3 flex gap-2">
           <input className={inputClass} value={outfitName} maxLength={20} onChange={(e) => setOutfitName(e.target.value)} placeholder="いまの着こなしに名前をつける" aria-label="コーデの名前" />
-          <Button onClick={saveOutfit} disabled={!outfitName.trim() || unowned.length > 0 || data.outfits.length >= data.maxOutfits}>保存</Button>
+          <Button onClick={saveOutfit} disabled={!outfitName.trim() || unowned.length > 0 || data.outfits.some((o) => o.name === outfitName.trim())}>保存</Button>
         </div>
         {data.outfits.length === 0 && <p className="py-3 text-center text-sm text-muted">保存したコーデはまだありません</p>}
         <ul className="flex flex-col gap-2">
           {data.outfits.map((o, i) => (
             <li key={o.id} className="flex items-center gap-1 rounded-2xl border border-border p-2">
-              <button type="button" className="min-h-11 min-w-0 flex-1 truncate text-left text-sm font-bold" onClick={() => wear(o)}>{o.name}</button>
+              <button type="button" className="min-h-11 min-w-0 flex-1 truncate text-left text-sm font-bold" onClick={() => { if (window.confirm(`「${o.name}」を呼び出しますか？（いまの着こなしは保存されません）`)) wear(o); }}>{o.name}</button>
               <button type="button" aria-label="上へ" disabled={i === 0} onClick={() => move(i, -1)} className="min-h-11 min-w-9">▲</button>
               <button type="button" aria-label="下へ" disabled={i === data.outfits.length - 1} onClick={() => move(i, 1)} className="min-h-11 min-w-9">▼</button>
               <ConfirmButton label="削除" message={`「${o.name}」を削除しますか？`} confirmLabel="削除する" onConfirm={async () => { const r = await callApi("DELETE", `/api/gacha/outfits/${o.id}`); if (r.ok) void reload(); else setErr(r.message); }} />

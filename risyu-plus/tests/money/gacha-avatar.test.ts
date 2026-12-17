@@ -13,20 +13,41 @@ const give = (u: string, part: string, count = 1) =>
 const save = (u: any, equipment: any, name?: string) => h.call(u, "PUT", "/api/gacha/avatar", { equipment, name });
 
 describe("装備ルール（純関数）", () => {
-  const P = (id: string, category: any, layerOrder: number): PartLite => ({ id, category, layerOrder, imagePath: `/${id}.png` });
-  const parts = new Map([P("t", "top", 80), P("b", "bottom", 90), P("o", "onepiece", 70), P("e", "eyes", 50)].map((p) => [p.id, p]));
-  it("ワンピースを着るとトップス・パンツが外れ、表示からも消える", () => {
-    let eq = toggleItem(toggleItem({ slots: {}, acc: [] }, parts.get("t")!).eq, parts.get("b")!).eq;
-    expect(Object.keys(eq.slots).sort()).toEqual(["bottom", "top"]);
-    eq = toggleItem(eq, parts.get("o")!).eq;
-    expect(eq.slots).toEqual({ onepiece: "o" });
-    const both = { slots: { onepiece: "o", top: "t" }, acc: [] };
-    expect(layerList(both, (id) => parts.get(id))).toEqual(["/gacha/base_body.png", "/o.png"]);
+  const P = (id: string, category: any, placement: any = null): PartLite => ({ id, category, placement, imagePath: `/${id}.png` });
+  const parts = new Map([P("t", "top"), P("t2", "top"), P("b", "bottom"), P("o", "onepiece"), P("e", "eyes"), P("h", "front_hair"), P("bh", "back_hair"), P("s", "shoes"), P("au", "aura", { x: 1, y: 2, w: 3, h: 4, rot: 5 }), P("a1", "acc"), P("a2", "acc")].map((p) => [p.id, p]));
+  const get = (id: string) => parts.get(id);
+  const srcs = (eq: any) => layerList(eq, get).map((l) => l.src);
+  it("ワンピースを着るとトップス・ボトムスが外れ、脱いでも戻らない", () => {
+    let eq = toggleItem(toggleItem({ items: [] }, parts.get("t")!, get).eq, parts.get("b")!, get).eq;
+    expect(eq.items.sort()).toEqual(["b", "t"]);
+    eq = toggleItem(eq, parts.get("o")!, get).eq;
+    expect(eq.items).toEqual(["o"]);
+    eq = toggleItem(eq, parts.get("o")!, get).eq;
+    expect(eq.items).toEqual([]);
+    expect(toggleItem({ items: ["o"] }, parts.get("t")!, get).eq.items).toEqual(["t"]);
+  });
+  it("重なり順：オーラ＜後ろ髪＜ベースボディ＜服＜靴＜顔＜前髪＜アクセサリー。服・アクセサリーは着けた順に上へ", () => {
+    const eq = { items: ["a1", "h", "e", "s", "t", "bh", "au", "a2"] };
+    expect(srcs(eq)).toEqual(["/au.png", "/bh.png", "/gacha/base_body.png", "/t.png", "/s.png", "/e.png", "/h.png", "/a1.png", "/a2.png"]);
+    // 着けなおすと一番上へ
+    let w = toggleItem({ items: ["t", "b"] }, parts.get("t")!, get).eq;   // 外す
+    w = toggleItem(w, parts.get("t")!, get).eq;                         // 着る
+    expect(srcs(w).filter((x) => x === "/t.png" || x === "/b.png")).toEqual(["/b.png", "/t.png"]);
+    // 同じカテゴリは置き換え
+    expect(toggleItem({ items: ["t"] }, parts.get("t2")!, get).eq.items).toEqual(["t2"]);
+  });
+  it("位置・大きさ・角度が指定されたパーツはその通りに、無いものはキャンバス全体に重なる", () => {
+    const l = layerList({ items: ["au", "t"] }, get);
+    expect(l[0]).toMatchObject({ x: 1, y: 2, w: 3, h: 4, rot: 5, fit: false });
+    expect(l.find((x) => x.src === "/t.png")).toMatchObject({ x: 0, y: 0, w: 143, h: 146, fit: true });
   });
   it("アクセサリーは6個まで", () => {
-    let eq = { slots: {}, acc: [] as string[] };
-    for (let i = 0; i < 6; i++) eq = toggleItem(eq, { id: `a${i}`, category: "acc", layerOrder: 110, imagePath: null }).eq;
-    expect(toggleItem(eq, { id: "a6", category: "acc", layerOrder: 110, imagePath: null }).error).toBeTruthy();
+    let eq: any = { items: [] };
+    const all = new Map<string, PartLite>();
+    for (let i = 0; i < 7; i++) all.set(`a${i}`, P(`a${i}`, "acc"));
+    const g = (id: string) => all.get(id);
+    for (let i = 0; i < 6; i++) eq = toggleItem(eq, all.get(`a${i}`)!, g).eq;
+    expect(toggleItem(eq, all.get("a6")!, g).error).toBeTruthy();
   });
 });
 
@@ -37,17 +58,17 @@ describe("着せ替え", () => {
     expect(d.owned.map((p: any) => p.id).sort()).toEqual(["starter-back", "starter-eyes", "starter-front", "starter-mouth"]);
   });
   it("持っていないパーツ・カテゴリ違い・ワンピースとの同時着用は保存できない。保存するまで本番に反映されない", async () => {
-    expect((await save(h.me, { slots: { top: "fantasy-4" }, acc: [] })).status).toBe(400);
-    expect((await save(h.me, { slots: { top: "fantasy-3" }, acc: [] })).status).toBe(400);
+    expect((await save(h.me, { items: ["fantasy-4"] })).status).toBe(400);
+    expect((await save(h.me, { items: ["fantasy-3"] })).status).toBe(400);
     await give(h.me.id, "fantasy-4"); await give(h.me.id, "fantasy-9");   // top / onepiece
-    expect((await save(h.me, { slots: { top: "fantasy-4", onepiece: "fantasy-9" }, acc: [] })).status).toBe(400);
-    expect((await save(h.me, { slots: { top: "fantasy-3" }, acc: [] })).status).toBe(400);
+    expect((await save(h.me, { items: ["fantasy-4", "fantasy-9"] })).status).toBe(400);
+    expect((await save(h.me, { items: ["fantasy-3"] })).status).toBe(400);
     const before = (await h.call(h.me, "GET", "/api/gacha/avatars")).body.avatars.find((a: any) => a.isMe).layers;
-    expect(before).not.toContain("/gacha/parts/fantasy-4.png");
-    const ok = await save(h.me, { slots: { ...DEFAULT_EQUIPMENT.slots, top: "fantasy-4" }, acc: [] }, "ひめ");
+    expect(before.map((l: any) => l.src)).not.toContain("/gacha/parts/fantasy-4.png");
+    const ok = await save(h.me, { items: [...DEFAULT_EQUIPMENT.items, "fantasy-4"] }, "ひめ");
     expect(ok.status).toBe(200);
     const after = (await h.call(h.me, "GET", "/api/gacha/avatars")).body.avatars.find((a: any) => a.isMe);
-    expect(after.layers).toContain("/gacha/parts/fantasy-4.png");
+    expect(after.layers.map((l: any) => l.src)).toContain("/gacha/parts/fantasy-4.png");
     expect(after.avatarName).toBe("ひめ");
   });
   it("相手のアバターは見えるが、自分の保存は相手に影響しない（相手は編集できない）", async () => {
@@ -55,32 +76,36 @@ describe("着せ替え", () => {
     expect(v.avatars).toHaveLength(2);
     expect(v.avatars[0].isMe).toBe(true);
     const mine = v.avatars.find((a: any) => a.nickname === "りな");
-    expect(mine.layers).toContain("/gacha/parts/fantasy-4.png");
+    expect(mine.layers.map((l: any) => l.src)).toContain("/gacha/parts/fantasy-4.png");
     const partnerSelf = v.avatars.find((a: any) => a.isMe);
-    expect(partnerSelf.layers).not.toContain("/gacha/parts/fantasy-4.png");
+    expect(partnerSelf.layers.map((l: any) => l.src)).not.toContain("/gacha/parts/fantasy-4.png");
     expect((await h.q(`select count(*)::int n from public.gacha_avatars where user_id=$1`, [h.partner.id]))[0].n).toBe(0);
     // 相手のIDを指定する手段が無い：自分の保存は常に自分の行
     await save(h.partner, DEFAULT_EQUIPMENT);
     expect((await h.q(`select name from public.gacha_avatars where user_id=$1`, [h.me.id]))[0].name).toBe("ひめ");
   });
-  it("コーデは10種類まで", async () => {
+  it("コーデは何個でも作れるが、同じ名前は付けられない。名前は20文字まで", async () => {
     const eq = DEFAULT_EQUIPMENT;
     const ids: string[] = [];
-    for (let i = 0; i < 10; i++) { const r = await h.call(h.me, "POST", "/api/gacha/outfits", { name: `コーデ${i}`, equipment: eq }); expect(r.status).toBe(201); ids.push(r.body.outfit.id); }
-    expect((await h.call(h.me, "POST", "/api/gacha/outfits", { name: "11個目", equipment: eq })).status).toBe(409);
+    for (let i = 0; i < 12; i++) { const r = await h.call(h.me, "POST", "/api/gacha/outfits", { name: `コーデ${i}`, equipment: eq }); expect(r.status).toBe(201); ids.push(r.body.outfit.id); }
+    expect((await h.call(h.me, "POST", "/api/gacha/outfits", { name: "コーデ3", equipment: eq })).status).toBe(409);
+    expect((await h.call(h.me, "POST", "/api/gacha/outfits", { name: "あ".repeat(21), equipment: eq })).status).toBe(400);
+    expect((await h.call(h.me, "PATCH", `/api/gacha/outfits/${ids[0]}`, { name: "コーデ1" })).status).toBe(409);
+    expect((await h.call(h.partner, "POST", "/api/gacha/outfits", { name: "コーデ3", equipment: eq })).status).toBe(201);   // 別の人は同じ名前でよい
+    await h.call(h.partner, "DELETE", `/api/gacha/outfits/${(await h.call(h.partner, "GET", "/api/gacha/dress")).body.outfits[0].id}`);
   });
   it("コーデの名前変更・並べ替え・削除ができ、他人のものは触れない", async () => {
     const list = (await h.call(h.me, "GET", "/api/gacha/dress")).body.outfits;
-    expect(list).toHaveLength(10);
+    expect(list).toHaveLength(12);
     const ids = list.map((o: any) => o.id);
     expect((await h.call(h.partner, "DELETE", `/api/gacha/outfits/${ids[0]}`)).status).toBe(404);
     expect((await h.call(h.partner, "PATCH", `/api/gacha/outfits/${ids[0]}`, { name: "のっとり" })).status).toBe(404);
     expect((await h.call(h.me, "PATCH", `/api/gacha/outfits/${ids[0]}`, { name: "あたらしい名前" })).status).toBe(200);
     expect((await h.call(h.me, "POST", "/api/gacha/outfits/reorder", { ids: [...ids].reverse() })).status).toBe(200);
-    expect((await h.call(h.me, "GET", "/api/gacha/dress")).body.outfits[0].id).toBe(ids[9]);
+    expect((await h.call(h.me, "GET", "/api/gacha/dress")).body.outfits[0].id).toBe(ids[11]);
     expect((await h.call(h.me, "POST", "/api/gacha/outfits/reorder", { ids: ids.slice(1) })).status).toBe(400);
     expect((await h.call(h.me, "DELETE", `/api/gacha/outfits/${ids[0]}`)).status).toBe(200);
-    expect((await h.q(`select count(*)::int n from public.gacha_outfits where user_id=$1`, [h.me.id]))[0].n).toBe(9);
+    expect((await h.q(`select count(*)::int n from public.gacha_outfits where user_id=$1`, [h.me.id]))[0].n).toBe(11);
   });
 });
 

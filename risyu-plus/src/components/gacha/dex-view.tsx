@@ -79,7 +79,7 @@ export function DexView() {
             aria-label={p.count > 0 ? `${p.name}の操作を選ぶ` : `${p.name}（未入手）を試着する`}
             className="flex flex-col items-center rounded-2xl border-2 border-border bg-surface p-1">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            {p.imagePath && <img src={p.imagePath} alt="" width={48} height={72} style={{ imageRendering: "pixelated", width: 48, height: 72, ...(p.count > 0 ? {} : { filter: "brightness(0) opacity(.15)" }) }} />}
+            {p.imagePath && <img src={p.imagePath} alt="" style={{ imageRendering: "pixelated", objectFit: "contain", width: 56, height: 56, ...(p.count > 0 ? {} : { filter: "brightness(0) opacity(.15)" }) }} />}
             <span className={`text-[10px] font-bold ${p.count > 0 ? RC[p.rarity] : "text-muted"}`}>{p.count > 0 ? p.rarity : "？？？"}</span>
             <span className="w-full truncate text-center text-[10px]">{p.count > 0 ? p.name : "未入手"}</span>
             {p.count > 1 && <span className="text-[10px] text-muted">×{p.count}</span>}
@@ -98,7 +98,7 @@ export function DexView() {
           <div className="flex flex-col gap-3">
             <div className="flex items-center gap-3">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              {sel.imagePath && <img src={sel.imagePath} alt="" width={48} height={72} style={{ imageRendering: "pixelated", width: 48, height: 72 }} />}
+              {sel.imagePath && <img src={sel.imagePath} alt="" style={{ imageRendering: "pixelated", objectFit: "contain", width: 56, height: 56 }} />}
               <div className="text-sm">
                 <p className={`font-bold ${RC[sel.rarity]}`}>{sel.rarity}</p>
                 {sel.count > 0 ? (

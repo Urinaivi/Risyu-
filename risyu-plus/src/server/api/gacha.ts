@@ -71,7 +71,7 @@ export const gachaAdminGrantHandler = api(async (req) => {
 
 // ---------- アバター・着せ替え・図鑑・アルバム・交換 ----------
 type IdCtx = { params: Promise<{ id: string }> };
-const Eq = z.object({ slots: z.record(z.string(), z.string()).default({}), acc: z.array(z.string()).max(20).default([]) });
+const Eq = z.object({ items: z.array(z.string().max(60)).max(40).default([]), slots: z.record(z.string(), z.string()).optional(), acc: z.array(z.string()).max(20).optional() });
 const Name = z.string().transform((v) => v.trim()).pipe(z.string().min(1, "名前を入力してください").max(20, "名前は20文字以内にしてください"));
 
 export const gachaAvatarsHandler = api(async (req) => {
@@ -109,7 +109,7 @@ export const gachaOutfitDeleteHandler = api<IdCtx>(async (req, ctx) => {
 });
 export const gachaOutfitReorderHandler = api(async (req) => {
   const s = await requireSession(req, { write: true });
-  const b = await readJson(req, z.object({ ids: z.array(z.string().uuid()).max(10) }));
+  const b = await readJson(req, z.object({ ids: z.array(z.string().uuid()).max(500) }));
   await av.reorderOutfits(s.user.id, b.ids);
   return json({ ok: true });
 });
@@ -174,7 +174,7 @@ export const gachaSalesHandler = api(async (req) => {
 
 // ---------- 管理（りなだけ）：テーマ・パーツ・確率・イベント・画像 ----------
 const Rarity = z.enum(["N", "R", "SR", "SSR", "SECRET"]);
-const Cat = z.enum(["back_hair", "front_hair", "eyes", "mouth", "cheek", "top", "bottom", "onepiece", "shoes", "hair_acc", "acc"]);
+const Cat = z.enum(["back_hair", "front_hair", "eyes", "mouth", "cheek", "top", "bottom", "onepiece", "shoes", "acc", "brow", "aura"]);
 const ImgPath = z.string().max(300).nullable().optional();
 const Txt = (what: string, max: number) => z.string({ error: `${what}を入力してください` }).transform((v) => v.trim()).pipe(z.string().min(1, `${what}を入力してください`).max(max, `${what}は${max}文字以内にしてください`));
 const ThemeBody = z.object({
@@ -182,7 +182,8 @@ const ThemeBody = z.object({
   imagePath: ImgPath, startsAt: z.string().min(8).max(40), endsAt: z.string().max(40).nullable().optional(),
   sortOrder: z.number().int().min(-1000).max(1000).optional(), published: z.boolean().optional(),
 });
-const PartBody = z.object({ themeId: z.string().min(1).max(40), name: Txt("パーツ名", 40), description: z.string().max(200).nullable().optional(), category: Cat, rarity: Rarity, imagePath: ImgPath, inPool: z.boolean().optional() });
+const PartBody = z.object({ themeId: z.string().min(1).max(40), name: Txt("パーツ名", 40), description: z.string().max(200).nullable().optional(), category: Cat, rarity: Rarity, imagePath: ImgPath, inPool: z.boolean().optional(),
+  placement: z.object({ x: z.number().int().min(-400).max(600), y: z.number().int().min(-400).max(600), w: z.number().int().min(1).max(800), h: z.number().int().min(1).max(800), rot: z.number().int().min(-360).max(360) }).nullable().optional() });
 const RateTable = z.object({ N: z.number(), R: z.number(), SR: z.number(), SSR: z.number(), SECRET: z.number() });
 const EventBody = z.object({
   name: Txt("イベント名", 30), onDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "日付を入力してください"), days: z.number().int().min(1).max(31),
@@ -227,7 +228,7 @@ export const gachaAdminEventHandler = (method: "PATCH" | "DELETE") => api<IdCtx>
 });
 export const gachaAdminImageUploadHandler = api(async (req) => {
   await requireSession(req, { write: true, admin: true });
-  const b = await readJson(req, z.object({ mime: z.enum(["image/jpeg", "image/png"]), kind: z.enum(["part", "theme"]), data: z.string().min(100).max(400_000).regex(/^[A-Za-z0-9+/]+={0,2}$/) }), 401_000);
+  const b = await readJson(req, z.object({ mime: z.enum(["image/jpeg", "image/png", "image/gif"]), kind: z.enum(["part", "theme"]), data: z.string().min(100).max(2_100_000).regex(/^[A-Za-z0-9+/]+={0,2}$/) }), 2_101_000);
   return json({ path: await ad.saveImage(b.mime, b.data, b.kind) }, 201);
 });
 export const gachaImageGetHandler = api<IdCtx>(async (req, ctx) => {

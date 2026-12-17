@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { callApi } from "@/lib/api-client";
+import { CANVAS_H, type Layer } from "@/lib/gacha/avatar";
 import { LoginBonus } from "./login-bonus";
 import { Actor, useActor, type Cue } from "./actor";
 import { RescueBanner, useAvatars, useRescue } from "./avatar-data";
@@ -22,7 +23,7 @@ export function TicketPill({ n }: { n: number }) {
 }
 
 /** 二人の舞台：自分のアバターは自分の動きの段階で、相手のアバターは「見ている人の段階」で動く（相手の連続日数は、動きから分からない） */
-export function Stage({ me, partner, tier, scale, onStrokes }: { me: string[]; partner: string[] | null; tier: number; scale: number; onStrokes: (n: number) => void }) {
+export function Stage({ me, partner, tier, scale, onStrokes }: { me: Layer[]; partner: Layer[] | null; tier: number; scale: number; onStrokes: (n: number) => void }) {
   const roam = canRoam(tier);
   const [cueMe, setCueMe] = useState<Cue>();
   const [cueP, setCueP] = useState<Cue>();
@@ -54,7 +55,7 @@ export function Stage({ me, partner, tier, scale, onStrokes }: { me: string[]; p
   }, [tier, roam, partner]);
   return (
     <div className="relative overflow-hidden rounded-[1.75rem] border-[3px] border-[#f4a9c6] bg-gradient-to-b from-white via-[#fff4f9] to-[#ffe6f1] shadow-[0_4px_0_#f4a9c6]">
-      <div className="relative mx-auto w-full" style={{ height: 96 * scale + 34 }}>
+      <div className="relative mx-auto w-full" style={{ height: CANVAS_H * scale + 34 }}>
         <span aria-hidden className="pointer-events-none absolute inset-x-[-10%] bottom-0 h-16 rounded-[50%] bg-white/90" />
         <div className="absolute inset-x-3 bottom-5 top-4">
           <Actor layers={me} scale={scale} label="あなたのアバター" actor={a} tier={tier} />

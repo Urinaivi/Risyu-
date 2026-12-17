@@ -62,15 +62,15 @@ describe("アイテム売却", () => {
   });
   it("装備中の1個は売れない（余っている分は売れる）。全部売ると所持が消える", async () => {
     const cat = (await h.q(`select category from public.gacha_parts where id='classical-4'`))[0].category;
-    expect(["top", "bottom", "onepiece", "shoes", "acc", "hair_acc", "cheek", "eyes", "mouth", "front_hair", "back_hair"]).toContain(cat);
+    expect(["top", "bottom", "onepiece", "shoes", "acc", "brow", "aura", "cheek", "eyes", "mouth", "front_hair", "back_hair"]).toContain(cat);
     await give(h.me.id, "classical-4", 2);
-    const eq = cat === "acc" || cat === "hair_acc" ? { slots: {}, acc: ["classical-4"] } : { slots: { [cat]: "classical-4" }, acc: [] };
+    const eq = { items: ["classical-4"] };
     expect((await h.call(h.me, "PUT", "/api/gacha/avatar", { equipment: eq })).status).toBe(200);
     expect((await sell(h.me, [{ partId: "classical-4", qty: 2 }])).status).toBe(409);
     expect((await sell(h.me, [{ partId: "classical-4", qty: 1 }])).status).toBe(200);
     expect((await sell(h.me, [{ partId: "classical-4", qty: 1 }])).status).toBe(409);
     expect(await cnt(h.me.id, "classical-4")).toBe(1);
-    await h.call(h.me, "PUT", "/api/gacha/avatar", { equipment: { slots: {}, acc: [] } });
+    await h.call(h.me, "PUT", "/api/gacha/avatar", { equipment: { items: [] } });
     expect((await sell(h.me, [{ partId: "classical-4", qty: 1 }])).status).toBe(200);
     expect(await cnt(h.me.id, "classical-4")).toBe(0);
     expect((await h.q(`select 1 from public.gacha_items where user_id=$1 and part_id='classical-4'`, [h.me.id])).length).toBe(0);
@@ -111,7 +111,7 @@ describe("二人間の交換", () => {
     expect((await ex(h.partner, [{ partId: "fantasy-2", qty: 1 }], [{ partId: "fantasy-0", qty: 1 }])).status).toBe(409);   // 相手側の押さえ（want側）
     expect((await sell(h.partner, [{ partId: "fantasy-2", qty: 1 }])).status).toBe(409);
     const cat = (await h.q(`select category from public.gacha_parts where id='fantasy-1'`))[0].category;
-    const eq = cat === "acc" || cat === "hair_acc" ? { slots: {}, acc: ["fantasy-1"] } : { slots: { [cat]: "fantasy-1" }, acc: [] };
+    const eq = { items: ["fantasy-1"] };
     expect((await h.call(h.me, "PUT", "/api/gacha/avatar", { equipment: eq })).status).toBe(409);    // 全部交換中 → 装備できない
   });
   it("申請者は承認できない。承認すると双方が同時に入れ替わり、二重には実行されない。履歴は双方に残る", async () => {
