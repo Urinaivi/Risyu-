@@ -10,13 +10,16 @@ const today = jstToday();
 const quests = async (u: any) => (await h.call(u, "GET", "/api/gacha/home")).body.quests as { id: string; label: string; reward: number }[];
 
 describe("クエストの一覧と、毎日3個のランダム選択", () => {
-  it("初めは4つの一覧から3個が選ばれ、二人とも同じ内容。同じ日は何度見ても変わらない", async () => {
+  it("初めは10個の一覧から3個が選ばれ、二人とも同じ内容。同じ日は何度見ても変わらない", async () => {
     const a = await quests(h.me); const b = await quests(h.partner); const c = await quests(h.me);
-    expect(a).toHaveLength(3);
-    expect(a.map((x) => x.id)).toEqual(b.map((x) => x.id));
+    const days = (await h.q(`select quest_id from public.gacha_quest_days where day=$1`, [today])).map((r: any) => r.quest_id);
+    expect(days).toHaveLength(3);                      // 選ばれるのは3個。「未支払いを払う」は、未支払いが無い人には見えない
+    const shown = days.filter((id: string) => id !== "unpaid").sort();
+    expect(a.map((x) => x.id).sort()).toEqual(shown);
+    expect(b.map((x) => x.id).sort()).toEqual(shown);
     expect(c).toEqual(a);
-    expect(new Set(a.map((x) => x.id)).size).toBe(3);
-    expect((await h.q(`select count(*)::int n from public.gacha_quest_defs`))[0].n).toBe(4);
+    expect(new Set(days).size).toBe(3);
+    expect((await h.q(`select count(*)::int n from public.gacha_quest_defs`))[0].n).toBe(10);
   });
   it("日ごとに選び直される（複数日でばらける）", async () => {
     const seen = new Set<string>();
@@ -33,7 +36,7 @@ describe("クエストの一覧と、毎日3個のランダム選択", () => {
     const c = await h.call(h.me, "POST", "/api/gacha/admin/quests", body);
     expect(c.status).toBe(201);
     const all = (await h.call(h.me, "GET", "/api/gacha/admin/overview")).body.quests as any[];
-    expect(all.length).toBe(5);
+    expect(all.length).toBe(11);
     // 一つ以外を無効にすると、有効な1つだけが選ばれる（3個に足りないときはあるだけ）
     for (const q of all) await h.call(h.me, "PATCH", `/api/gacha/admin/quests/${q.id}`, { label: q.label, kind: q.kind, reward: q.reward, enabled: q.id === c.body.id });
     await h.q(`delete from public.gacha_quest_days where day=$1`, [today]);
@@ -55,5 +58,51 @@ describe("クエストの一覧と、毎日3個のランダム選択", () => {
     const st = (await h.call(h.me, "GET", "/api/gacha/home")).body;
     expect(st.quests).toEqual([]);
     expect(st.allClaimed).toBe(false);
+  });
+});
+
+describe("新しいクエスト条件（なでる・ほしい登録・お着替え・コーデ・交換・未支払い）", () => {
+  const KINDS = ["stroke", "wish", "dress", "outfit", "exchange", "unpaid"];
+  const setDay = async () => {
+    await h.q(`delete from public.gacha_quest_days where day=$1`, [today]);
+    for (const [i, k] of KINDS.entries()) await h.q(`insert into public.gacha_quest_days (day,quest_id,label,kind,reward,sort_order) values ($1,$2,$2,$2,10,$3)`, [today, k, i]);
+  };
+  const done = async (u: any) => Object.fromEntries(((await h.call(u, "GET", "/api/gacha/home")).body.quests as any[]).map((q) => [q.id, q.done]));
+  it("なでる：10回で達成。ほしい登録・お着替え・コーデ作成・交換成立で達成", async () => {
+    await h.q(`delete from public.gacha_quest_claims where day=$1`, [today]);
+    await h.q(`delete from public.gacha_stroke_days`); await h.q(`delete from public.wish_items`); await h.q(`delete from public.gacha_outfits`); await h.q(`delete from public.gacha_avatars`); await h.q(`delete from public.gacha_exchanges`);
+    await setDay();
+    expect(await done(h.me)).toMatchObject({ stroke: false, wish: false, dress: false, outfit: false, exchange: false });
+    expect((await h.call(h.me, "POST", "/api/gacha/strokes", { strokes: 9 })).status).toBe(200);
+    expect((await done(h.me)).stroke).toBe(false);
+    expect((await h.call(h.me, "POST", "/api/gacha/strokes", { strokes: 1 })).status).toBe(200);
+    expect((await h.call(h.me, "POST", "/api/gacha/strokes", { strokes: 0 })).status).toBe(400);
+    expect((await h.call(h.me, "POST", "/api/gacha/strokes", { strokes: 101 })).status).toBe(400);
+    expect((await done(h.me)).stroke).toBe(true);
+    expect((await done(h.partner)).stroke).toBe(false);          // 本人の分だけ
+    await h.q(`insert into public.wish_items (owner_id, name) values ($1, 'ぬいぐるみ')`, [h.me.id]);
+    expect((await done(h.me)).wish).toBe(true);
+    expect((await done(h.partner)).wish).toBe(false);
+    expect((await h.call(h.me, "PUT", "/api/gacha/avatar", { equipment: { items: ["starter-eyes"] } })).status).toBe(200);
+    expect((await done(h.me)).dress).toBe(true);
+    expect((await h.call(h.me, "POST", "/api/gacha/outfits", { name: "クエスト用", equipment: { items: ["starter-eyes"] } })).status).toBe(201);
+    expect((await done(h.me)).outfit).toBe(true);
+    await h.q(`insert into public.gacha_exchanges (from_user, to_user, status, resolved_at) values ($1,$2,'completed', now())`, [h.me.id, h.partner.id]);
+    expect(await done(h.me)).toMatchObject({ exchange: true });
+    expect((await done(h.partner)).exchange).toBe(true);          // 相手にも「交換した」になる
+  });
+  it("未支払いを払う：未支払いが無い人には出ない。ある人には出て、払うと達成", async () => {
+    await setDay();
+    await h.q(`delete from public.payments`); await h.q(`delete from public.debts`);
+    const ids = async (u: any) => ((await h.call(u, "GET", "/api/gacha/home")).body.quests as any[]).map((q) => q.id);
+    expect(await ids(h.me)).not.toContain("unpaid");
+    expect(await ids(h.partner)).not.toContain("unpaid");
+    const debt = (await h.q(`insert into public.debts (title, paid_by, debtor_id, total_paid, amount, occurred_on, source, created_by) values ('ごはん', $1, $2, 2000, 1000, current_date, 'manual', $1) returning id`, [h.me.id, h.partner.id]))[0].id;
+    expect(await ids(h.partner)).toContain("unpaid");
+    expect(await ids(h.me)).not.toContain("unpaid");              // 貸している側には出ない
+    expect((await done(h.partner)).unpaid).toBe(false);
+    await h.q(`insert into public.payments (debt_id, amount, paid_on, created_by) values ($1, 1000, current_date, $2)`, [debt, h.partner.id]);
+    expect(await ids(h.partner)).toContain("unpaid");             // 全部払った日も、達成として残る
+    expect((await done(h.partner)).unpaid).toBe(true);
   });
 });

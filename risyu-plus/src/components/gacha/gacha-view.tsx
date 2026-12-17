@@ -78,10 +78,6 @@ export function GachaView() {
     void load();
   }
 
-  async function claim(q: Quest["id"]) {
-    const r = await callApi("POST", "/api/gacha/quests/claim", { quest: q });
-    if (!r.ok) setError(r.message); else void load();
-  }
   async function openHistory() {
     const r = await callApi<{ history: Hist[] }>("GET", "/api/gacha/history");
     if (r.ok) setHistory(r.data.history); else setError(r.message);
@@ -122,21 +118,6 @@ export function GachaView() {
           </div>
         </Card>
       ))}
-
-      <div id="quests" className="scroll-mt-4" />
-      <Card title="今日のクエスト">
-        <ul className="flex flex-col gap-2">
-          {data.quests.map((q) => (
-            <li key={q.id} className="flex items-center justify-between gap-2 text-sm">
-              <span className="flex items-center gap-2">{q.claimed ? <img src="/gacha/ui/clear.png" alt="達成" className="h-6 w-6 object-contain" /> : <span aria-hidden>{q.done ? "🎁" : "⬜"}</span>}<span>{q.label}<span className="ml-1 text-xs text-muted">（＋{q.reward}）</span></span></span>
-              {q.claimed ? <span className="text-xs text-muted">受け取り済み</span>
-                : q.done ? <button type="button" className="btn btn-sm rounded-full bg-accent px-3 py-1 text-xs font-bold text-white" onClick={() => claim(q.id)}>受け取る</button>
-                : <span className="text-xs text-muted">まだ</span>}
-            </li>
-          ))}
-        </ul>
-        <p className="mt-2 text-xs text-muted">{data.allBonusGranted ? "全部達成！ボーナスをもらいました" : "全部受け取ると、追加ボーナスがもらえます"}</p>
-      </Card>
 
       <div role="tablist" className="grid grid-cols-2 gap-2 rounded-full bg-accent-soft p-1">
         {(["event", "permanent"] as const).map((k) => (

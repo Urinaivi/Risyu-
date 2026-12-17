@@ -80,7 +80,7 @@ export function ExchangeView() {
   );
   return (
     <div className="flex flex-col gap-3">
-      <Link href="/gacha/dex" className="text-sm text-accent-strong underline">← コレクションへ</Link>
+      <Link href="/home" className="text-sm text-accent-strong underline">← ホームへ</Link>
       <ErrorText message={err} />
       {d.incoming.length > 0 && (
         <Card title="お願いが届いています">

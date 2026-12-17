@@ -15,7 +15,7 @@ type Ev = { id: string; name: string; onDate: string; days: number; tickets: num
 type QuestDef = { id: string; label: string; kind: string; reward: number | null; enabled: boolean };
 type Expr = { key: string; label: string; face: Partial<Record<"eyes" | "brow" | "cheek" | "mouth", string | null>> };
 type Overview = { defaultItems: string[]; expressions: Expr[]; themes: Theme[]; parts: Part[]; rates: Rates; settings: Settings; events: Ev[]; quests: QuestDef[]; questKinds: { kind: string; label: string }[]; users: { id: string; nickname: string }[] };
-const TABS = ["テーマ", "パーツ", "アバター", "確率", "ボーナス", "イベント"] as const;
+const TABS = ["テーマ", "パーツ", "アバター", "確率", "ボーナス", "クエスト", "イベント"] as const;
 
 const toLocal = (iso: string | null) => (iso ? new Date(iso).toLocaleString("sv-SE", { timeZone: "Asia/Tokyo" }).replace(" ", "T").slice(0, 16) : "");
 const toIso = (local: string) => (local ? `${local}:00+09:00` : null);
@@ -142,7 +142,8 @@ export function AdminView() {
       {tab === "パーツ" && <Parts d={d} reload={load} />}
       {tab === "アバター" && <AvatarTab d={d} reload={load} />}
       {tab === "確率" && <RatesTab d={d} reload={load} />}
-      {tab === "ボーナス" && <BonusTab d={d} reload={load} />}
+      {tab === "ボーナス" && <BonusTab d={d} reload={load} part="bonus" />}
+      {tab === "クエスト" && <BonusTab d={d} reload={load} part="quest" />}
       {tab === "イベント" && <Events d={d} reload={load} />}
     </div>
   );
@@ -296,7 +297,7 @@ function RatesTab({ d, reload }: TabProps) {
   );
 }
 
-function BonusTab({ d, reload }: TabProps) {
+function BonusTab({ d, reload, part }: TabProps & { part: "bonus" | "quest" }) {
   const s = d.settings;
   const [f, setF] = useState({ loginBase: String(s.loginBase), loginStep: String(s.loginStep), loginStepMax: String(s.loginStepMax), questReward: String(s.questReward), questAllBonus: String(s.questAllBonus) });
   const [sp, setSp] = useState<Record<Rarity, string>>(Object.fromEntries(RARITIES.map((r) => [r, String(s.salePrices[r])])) as Record<Rarity, string>);
@@ -317,6 +318,7 @@ function BonusTab({ d, reload }: TabProps) {
   );
   return (
     <>
+      {part === "bonus" && <>
       <Card title="ログインボーナス（チケット）">
         <div className="flex flex-col gap-3">
           {row("基本の枚数", "loginBase")}
@@ -328,18 +330,21 @@ function BonusTab({ d, reload }: TabProps) {
         <ul className="flex flex-col gap-2">
           {ms.map((m, i) => (
             <li key={i} className="flex items-center gap-2">
-              <input inputMode="numeric" aria-label="連続日数" className={`${inputClass} w-24`} value={m.day} onChange={(e) => setMs(ms.map((x, j) => (j === i ? { ...x, day: e.target.value } : x)))} /><span className="text-sm">日目で＋</span>
-              <input inputMode="numeric" aria-label="追加の枚数" className={inputClass} value={m.t} onChange={(e) => setMs(ms.map((x, j) => (j === i ? { ...x, t: e.target.value } : x)))} />
-              <button type="button" aria-label="消す" className="min-h-11 min-w-9" onClick={() => setMs(ms.filter((_, j) => j !== i))}>✕</button>
+              <input inputMode="numeric" aria-label="連続日数" className={`${inputClass} !w-16 shrink-0 px-2 text-center`} value={m.day} onChange={(e) => setMs(ms.map((x, j) => (j === i ? { ...x, day: e.target.value } : x)))} /><span className="shrink-0 whitespace-nowrap text-sm">日目で＋</span>
+              <input inputMode="numeric" aria-label="追加の枚数" className={`${inputClass} min-w-0 flex-1`} value={m.t} onChange={(e) => setMs(ms.map((x, j) => (j === i ? { ...x, t: e.target.value } : x)))} />
+              <button type="button" aria-label="消す" className="min-h-11 min-w-9 shrink-0" onClick={() => setMs(ms.filter((_, j) => j !== i))}>✕</button>
             </li>
           ))}
         </ul>
         <button type="button" className="mt-2 text-sm underline" onClick={() => setMs([...ms, { day: "", t: "" }])}>＋ 節目を足す</button>
       </Card>
+      </>}
+      {part === "quest" && <>
       <Card title="デイリークエスト（枚数）">
         <div className="flex flex-col gap-3">{row("1つ達成ごとの枚数", "questReward", "クエストごとの枚数を空にしたときに使います")}{row("全部達成のボーナス", "questAllBonus")}</div>
       </Card>
-      <Card title="アイテム売却の価格（1個あたりのチケット）">
+      </>}
+      {part === "bonus" && <Card title="アイテム売却の価格（1個あたりのチケット）">
         <div className="grid grid-cols-5 gap-2">
           {RARITIES.map((r) => (
             <label key={r} className="flex flex-col text-xs font-bold">{r}
@@ -347,8 +352,8 @@ function BonusTab({ d, reload }: TabProps) {
             </label>
           ))}
         </div>
-      </Card>
-      <QuestList d={d} reload={reload} />
+      </Card>}
+      {part === "quest" && <QuestList d={d} reload={reload} />}
       <ErrorText message={err} />
       {msg && <p role="status" className="text-sm text-accent-strong">{msg}</p>}
       <Button onClick={save}>保存</Button>

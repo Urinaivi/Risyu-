@@ -245,7 +245,7 @@ export const gachaImageGetHandler = api<IdCtx>(async (req, ctx) => {
   const a = await ad.loadImage((await ctx.params).id);
   return new Response(Buffer.from(a.data, "base64"), { headers: { "Content-Type": a.mime, "Cache-Control": "private, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff" } });
 });
-const QuestBody = z.object({ label: z.string().trim().min(1).max(60), kind: z.enum(["points", "draw", "write", "money"]), reward: z.number().int().min(0).max(100000).nullable().optional(), enabled: z.boolean().optional() });
+const QuestBody = z.object({ label: z.string().trim().min(1).max(60), kind: z.enum(["points", "draw", "write", "money", "stroke", "wish", "dress", "outfit", "exchange", "unpaid"]), reward: z.number().int().min(0).max(100000).nullable().optional(), enabled: z.boolean().optional() });
 export const gachaAdminQuestCreateHandler = api(async (req) => {
   await requireSession(req, { write: true, admin: true });
   return json({ id: await ad.createQuestDef(await readJson(req, QuestBody)) }, 201);
@@ -262,6 +262,11 @@ export const gachaEventClaimHandler = api<IdCtx>(async (req, ctx) => {
   return json(await ad.claimEvent(s.user.id, (await ctx.params).id));
 });
 
+export const gachaStrokesHandler = api(async (req) => {
+  const s = await requireSession(req, { write: true });
+  const b = await readJson(req, z.object({ strokes: z.number().int().min(1).max(100) }));
+  return json(await g.addStrokes(s.user.id, b.strokes));
+});
 export const gachaRescueHandler = api(async (req) => {
   const s = await requireSession(req, { write: true });
   const b = await readJson(req, z.object({ strokes: z.number().int().min(1).max(100) }));

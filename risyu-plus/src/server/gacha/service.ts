@@ -143,12 +143,19 @@ export async function claimLogin(userId: string, now = new Date()): Promise<Logi
 
 // ---------- デイリークエスト ----------
 // 管理画面の一覧（gacha_quest_defs）から、毎日3個をランダムに選ぶ。選んだ内容はその日のぶんとして記録する。
-export type QuestKind = "points" | "draw" | "write" | "money";
+export type QuestKind = "points" | "draw" | "write" | "money" | "stroke" | "wish" | "dress" | "outfit" | "exchange" | "unpaid";
+export const STROKE_QUEST_TARGET = 10;   // 1日にこの回数なでたらクリア
 export const QUEST_KINDS: { kind: QuestKind; label: string }[] = [
   { kind: "points", label: "今日のポイカツをクリアする" },
   { kind: "draw", label: "ガチャを1回以上引く" },
   { kind: "write", label: "お手紙かメモを1件書く" },
   { kind: "money", label: "お金の支払いを1件記録する" },
+  { kind: "stroke", label: `自分のアバターをなでる（${STROKE_QUEST_TARGET}回）` },
+  { kind: "wish", label: "ほしいものを1個登録する" },
+  { kind: "dress", label: "お着替えする（着せ替えを保存）" },
+  { kind: "outfit", label: "コーデを1個新しく作る" },
+  { kind: "exchange", label: "1回交換する" },
+  { kind: "unpaid", label: "未支払いを払う（未支払いがある人だけ）" },
 ];
 export const QUESTS_PER_DAY = 3;
 const DEFAULT_QUEST_DEFS: { id: string; label: string; kind: QuestKind }[] = [
@@ -156,6 +163,12 @@ const DEFAULT_QUEST_DEFS: { id: string; label: string; kind: QuestKind }[] = [
   { id: "draw", label: "ガチャを1回以上引く", kind: "draw" },
   { id: "write", label: "お手紙かメモを1件書く", kind: "write" },
   { id: "money", label: "お金の支払いを1件記録する", kind: "money" },
+  { id: "stroke", label: "自分のアバターをなでる", kind: "stroke" },
+  { id: "wish", label: "ほしいものを1個登録する", kind: "wish" },
+  { id: "dress", label: "お着替えする", kind: "dress" },
+  { id: "outfit", label: "コーデを1個新しく作る", kind: "outfit" },
+  { id: "exchange", label: "1回交換する", kind: "exchange" },
+  { id: "unpaid", label: "未支払いを払う", kind: "unpaid" },
 ];
 const DAY_JST = (col: string) => `(${col} at time zone 'Asia/Tokyo')::date`;
 
@@ -164,12 +177,44 @@ async function questDone(q: Pick<Tx, "query">, userId: string, kind: QuestKind, 
     return (await q.query(`select 1 from public.points_daily_clears where user_id=$1 and day=$2 and cleared`, [userId, today])).length > 0;
   if (kind === "draw")
     return (await q.query(`select 1 from public.gacha_draw_requests where user_id=$1 and ${DAY_JST("created_at")}=$2 limit 1`, [userId, today])).length > 0;
+  if (kind === "stroke")
+    return (await q.query(`select 1 from public.gacha_stroke_days where user_id=$1 and day=$2 and strokes >= $3`, [userId, today, STROKE_QUEST_TARGET])).length > 0;
+  if (kind === "wish")
+    return (await q.query(`select 1 from public.wish_items where owner_id=$1 and ${DAY_JST("created_at")}=$2 limit 1`, [userId, today])).length > 0;
+  if (kind === "dress")
+    return (await q.query(`select 1 from public.gacha_avatars where user_id=$1 and ${DAY_JST("updated_at")}=$2`, [userId, today])).length > 0;
+  if (kind === "outfit")
+    return (await q.query(`select 1 from public.gacha_outfits where user_id=$1 and ${DAY_JST("created_at")}=$2 limit 1`, [userId, today])).length > 0;
+  if (kind === "exchange")
+    return (await q.query(`select 1 from public.gacha_exchanges where status='completed' and (from_user=$1 or to_user=$1) and ${DAY_JST("resolved_at")}=$2 limit 1`, [userId, today])).length > 0;
+  if (kind === "unpaid")   // 自分が債務者の支払いを、今日記録した
+    return (await q.query(`select 1 from public.payments p join public.debts d on d.id = p.debt_id where d.debtor_id=$1 and p.created_by=$1 and p.voided_at is null and ${DAY_JST("p.created_at")}=$2 limit 1`, [userId, today])).length > 0;
   if (kind === "money")
     return (await q.query(`select 1 from public.payments where created_by=$1 and ${DAY_JST("created_at")}=$2 limit 1`, [userId, today])).length > 0;
   return (
     (await q.query(`select 1 from public.letters where sender_id=$1 and ${DAY_JST("created_at")}=$2 limit 1`, [userId, today])).length > 0 ||
     (await q.query(`select 1 from public.calendar_memos where created_by=$1 and ${DAY_JST("created_at")}=$2 limit 1`, [userId, today])).length > 0
   );
+}
+
+/** 未支払いがある人か（「未支払いを払う」クエストは、ある人にだけ出す） */
+async function hasUnpaid(q: Pick<Tx, "query">, userId: string): Promise<boolean> {
+  return (await q.query(`select 1 from public.debts d where d.debtor_id=$1 and d.deleted_at is null and public.debt_remaining(d.id) > 0 limit 1`, [userId])).length > 0;
+}
+/** その人に見せるクエスト（未支払いが無い人には、「未支払いを払う」は出さない。今日すでに払った人には出す） */
+async function questsFor(q: Pick<Tx, "query">, userId: string, today: string) {
+  const days = await q.query<{ quest_id: string; label: string; kind: QuestKind; reward: number }>(`select quest_id, label, kind, reward from public.gacha_quest_days where day=$1 order by sort_order, quest_id`, [today]);
+  const claimed = new Set((await q.query<{ quest: string }>(`select quest from public.gacha_quest_claims where user_id=$1 and day=$2`, [userId, today])).map((c) => c.quest));
+  const out: typeof days = [];
+  let unpaid: boolean | null = null;
+  for (const d of days) {
+    if (d.kind === "unpaid" && !claimed.has(d.quest_id) && !(await questDone(q, userId, "unpaid", today))) {
+      unpaid ??= await hasUnpaid(q, userId);
+      if (!unpaid) continue;
+    }
+    out.push(d);
+  }
+  return { days: out, claimed };
 }
 
 /** その日のクエストを決める（まだなら、一覧から3個ランダムに選んで記録する。二人とも同じ内容） */
@@ -200,9 +245,7 @@ export async function ensureQuestDay(day: string): Promise<void> {
 export type QuestStatus = { id: string; label: string; reward: number; done: boolean; claimed: boolean };
 export async function questStatus(q: Pick<Tx, "query">, userId: string, today: string): Promise<{ quests: QuestStatus[]; allClaimed: boolean; allBonusGranted: boolean }> {
   await ensureQuestDay(today);
-  const days = await q.query<{ quest_id: string; label: string; kind: QuestKind; reward: number }>(`select quest_id, label, kind, reward from public.gacha_quest_days where day=$1 order by sort_order, quest_id`, [today]);
-  const claims = await q.query<{ quest: string }>(`select quest from public.gacha_quest_claims where user_id=$1 and day=$2`, [userId, today]);
-  const claimed = new Set(claims.map((c) => c.quest));
+  const { days, claimed } = await questsFor(q, userId, today);
   const quests: QuestStatus[] = [];
   for (const d of days) quests.push({ id: d.quest_id, label: d.label, reward: d.reward, done: claimed.has(d.quest_id) || (await questDone(q, userId, d.kind, today)), claimed: claimed.has(d.quest_id) });
   const bonus = await q.query(`select 1 from public.gacha_ledger where user_id=$1 and ref=$2`, [userId, `quest-all:${today}`]);
@@ -222,8 +265,9 @@ export async function claimQuest(userId: string, quest: string, now = new Date()
     if (ins.length === 0) throw new ApiError("conflict", "今日はもう受け取っています");
     await grant(tx, userId, w, def.reward, "quest", `quest:${today}:${quest}`);
     let allBonus = 0;
-    const total = (await tx.query<{ n: number }>(`select count(*)::int as n from public.gacha_quest_days where day=$1`, [today]))[0].n;
-    const n = (await tx.query<{ n: number }>(`select count(*)::int as n from public.gacha_quest_claims c join public.gacha_quest_days d on d.day=c.day and d.quest_id=c.quest where c.user_id=$1 and c.day=$2`, [userId, today]))[0].n;
+    const mine = await questsFor(tx, userId, today);
+    const total = mine.days.length;
+    const n = mine.days.filter((d) => mine.claimed.has(d.quest_id)).length;
     if (total > 0 && n >= total && (await grant(tx, userId, w, st.questAllBonus, "quest_all", `quest-all:${today}`))) allBonus = st.questAllBonus;
     return { reward: def.reward, allBonus, balance: w.tickets };
   });
@@ -398,4 +442,14 @@ export async function addRescueStrokes(userId: string, n: number, now = new Date
     await grant(tx, userId, w, ms, "login_milestone", `login-ms-rescue:${streak}:${today}`);
     return { strokes, target: RESCUE_TARGET, restored: true, streak };
   });
+}
+
+/** アバターをなでた回数を、今日の分に足す（「なでる」クエスト用。本人の分だけ） */
+export async function addStrokes(userId: string, n: number, now = new Date()): Promise<{ today: number; target: number }> {
+  if (!Number.isInteger(n) || n < 1 || n > 100) throw new ApiError("bad_request", "回数が正しくありません");
+  const r = await query<{ strokes: number }>(
+    `insert into public.gacha_stroke_days (user_id, day, strokes) values ($1,$2,$3)
+     on conflict (user_id, day) do update set strokes = least(100000, public.gacha_stroke_days.strokes + excluded.strokes) returning strokes`,
+    [userId, jstToday(now), n]);
+  return { today: r[0].strokes, target: STROKE_QUEST_TARGET };
 }

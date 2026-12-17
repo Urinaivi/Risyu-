@@ -65,6 +65,7 @@ export function DexView() {
           </button>
         ))}
       </div>
+      <p className="text-xs text-muted">アイテムをタップすると、着せ替え・売却・交換ができます。</p>
       <input className={inputClass} placeholder="名前で検索" aria-label="名前で検索" value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="grid grid-cols-3 gap-2">
         <select className={inputClass} aria-label="カテゴリ" value={cat} onChange={(e) => setCat(e.target.value as Category | "all")}><option value="all">全カテゴリ</option>{Object.entries(CATEGORY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>

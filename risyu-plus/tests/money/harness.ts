@@ -122,6 +122,7 @@ export async function bootstrap(): Promise<Harness> {
     if (path === "/api/gacha/admin/themes") return gacha.gachaAdminThemeCreateHandler;
     if (/^\/api\/gacha\/admin\/themes\/[^/]+$/.test(path)) return gacha.gachaAdminThemeHandler(method as "PATCH");
     if (path === "/api/gacha/admin/parts") return gacha.gachaAdminPartCreateHandler;
+    if (path === "/api/gacha/strokes") return gacha.gachaStrokesHandler;
     if (path === "/api/gacha/admin/defaults") return gacha.gachaAdminDefaultsHandler;
     if (/^\/api\/gacha\/admin\/expressions\/[a-z]+$/.test(path)) return gacha.gachaAdminExpressionHandler;
     if (/^\/api\/gacha\/admin\/parts\/[^/]+$/.test(path)) return gacha.gachaAdminPartHandler(method as "PATCH");

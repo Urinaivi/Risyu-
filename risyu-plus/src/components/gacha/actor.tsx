@@ -16,11 +16,11 @@ const reduced = (): boolean => typeof window !== "undefined" && window.matchMedi
  *  - アプリが開いていて、見えているあいだだけ動く（隠れたらタイマーを止める。戻っても溜まった分をまとめては動かない）
  *  - 次の行動までは 30秒〜3分のランダム。睡眠は夜（日本時間 22時〜7時）だけ
  *  - 横に動けるのは、動きの段階が高いときだけ（roam=true）。動いても、画面の外には出ない（0〜1 の範囲に収める） */
-export function useActor(o: { tier: number; screen: Screen; startX: number; roam: boolean; cue?: Cue; onStrokes?: (n: number) => void; sad?: boolean }) {
+export function useActor(o: { tier: number; screen: Screen; startX: number; startFace?: 1 | -1; roam: boolean; cue?: Cue; onStrokes?: (n: number) => void; sad?: boolean }) {
   const { tier, screen, roam, cue, onStrokes, sad } = o;
   const [action, setAction] = useState<Action | null>(null);
   const [x, setX] = useState(o.startX);
-  const [face, setFace] = useState<1 | -1>(1);
+  const [face, setFace] = useState<1 | -1>(o.startFace ?? -1);   // 1=右向き（絵は左向きなので反転して表示）／-1=左向き
   const [walkMs, setWalkMs] = useState(0);
   const [fx, setFx] = useState<Fx[]>([]);
   const xRef = useRef(o.startX);
@@ -134,7 +134,7 @@ export function Actor({ layers, faces, scale, label, actor, tier, shift = 0 }: {
         transform: shift ? `translateX(${shift}%)` : undefined,
       }}>
       <span aria-hidden className="pointer-events-none absolute bottom-0 left-1/2 h-3 w-3/4 -translate-x-1/2 rounded-full bg-[#b07a9a]/25 blur-[2px]" />
-      <div className={`relative ${cls}`} style={{ transform: face === -1 ? "scaleX(-1)" : undefined }}>
+      <div className={`relative ${cls}`} style={{ transform: face === 1 ? "scaleX(-1)" : undefined }}>
         <AvatarStack layers={(actor.expr && faces?.[actor.expr]) || layers} scale={scale} label={label} />
       </div>
       {fx.map((f) => (

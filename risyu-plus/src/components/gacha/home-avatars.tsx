@@ -6,10 +6,11 @@ import { callApi } from "@/lib/api-client";
 import { CANVAS_H, CANVAS_W, type Layer } from "@/lib/gacha/avatar";
 import { LoginBonus } from "./login-bonus";
 import { Actor, useActor, type Cue } from "./actor";
+import { QuestsCard, type QuestItem } from "./quests-card";
 import { RescueBanner, useAvatars, useRescue, type AvatarInfo } from "./avatar-data";
 import { canRoam, nextDelayMs } from "@/lib/gacha/behavior";
 
-type Home = { tickets: number; streak: number; isAdmin?: boolean; quests: { claimed: boolean; done: boolean }[] };
+type Home = { tickets: number; streak: number; isAdmin?: boolean; quests: QuestItem[]; allBonusGranted: boolean };
 
 /** チケットの表示（ガチャ画面のプロトタイプと同じ、角の丸い札） */
 export function TicketPill({ n }: { n: number }) {
@@ -28,8 +29,8 @@ export function Stage({ me, partner, tier, scale, sad = false, onStrokes }: { me
   const roam = canRoam(tier);
   const [cueMe, setCueMe] = useState<Cue>();
   const [cueP, setCueP] = useState<Cue>();
-  const a = useActor({ tier, screen: "home", startX: 0.28, roam, cue: cueMe, onStrokes, sad });
-  const b = useActor({ tier, screen: "home", startX: 0.72, roam, cue: cueP });
+  const a = useActor({ tier, screen: "home", startX: 0.72, startFace: -1, roam, cue: cueMe, onStrokes, sad });
+  const b = useActor({ tier, screen: "home", startX: 0.28, startFace: 1, roam, cue: cueP });
   // 二人のやりとり：手を振る・見つめあう・寄りそう（その場）。段階が高いと、近づく・追いかける・いっしょに遊ぶ
   useEffect(() => {
     if (tier < 2 || !partner) return;
@@ -44,8 +45,8 @@ export function Stage({ me, partner, tier, scale, sad = false, onStrokes }: { me
           if (k === "wave") { setCueMe({ n, action: "wave" }); setCueP({ n, action: "wave" }); }
           else if (k === "gaze") { setCueMe({ n, action: "look" }); setCueP({ n, action: "look" }); }
           else if (k === "snuggle") { setCueMe({ n, action: "sparkle" }); setCueP({ n, action: "sparkle" }); }
-          else if (k === "near") { setCueMe({ n, action: "walk", x: 0.4 }); setCueP({ n, action: "walk", x: 0.6 }); }
-          else if (k === "chase") { setCueP({ n, action: "walk", x: 0.1 }); setTimeout(() => setCueMe({ n: n + 1000, action: "walk", x: 0.1 }), 1500); }
+          else if (k === "near") { setCueMe({ n, action: "walk", x: 0.6 }); setCueP({ n, action: "walk", x: 0.4 }); }
+          else if (k === "chase") { setCueP({ n, action: "walk", x: 0.9 }); setTimeout(() => setCueMe({ n: n + 1000, action: "walk", x: 0.9 }), 1500); }
           else { setCueMe({ n, action: "dance" }); setCueP({ n, action: "dance" }); }
         }
         loop();
@@ -86,7 +87,9 @@ export function useGachaRoom() {
   const me = data?.avatars.find((x) => x.isMe);
   const partner = data?.avatars.find((x) => !x.isMe);
   const { rescue, restored, report } = useRescue(me?.rescue, load);
-  return { data, home, me, partner, load, rescue, restored, report };
+  // なでた回数は、「なでる」クエスト用に毎回記録し、救済中なら救済の回数にも足す
+  const stroke = useCallback((n: number) => { void callApi("POST", "/api/gacha/strokes", { strokes: Math.min(100, Math.max(1, Math.round(n))) }); void report(n); }, [report]);
+  return { data, home, me, partner, load, rescue, restored, report, stroke };
 }
 
 function Notices({ data }: { data: NonNullable<ReturnType<typeof useGachaRoom>["data"]> }) {
@@ -118,9 +121,9 @@ export function GachaHomeCard() {
             <TicketPill n={home.tickets} />
           </div>
           <RescueBanner rescue={r.rescue} restored={r.restored} />
-          <Stage me={me} partner={partner ?? null} sad={!!r.rescue} tier={tier} scale={1.5} onStrokes={(n) => void r.report(n)} />
+          <Stage me={me} partner={partner ?? null} sad={!!r.rescue} tier={tier} scale={1.5} onStrokes={r.stroke} />
           <div className="flex justify-around text-center">
-            {[me, partner].filter((a): a is NonNullable<typeof a> => !!a).map((a) => (
+            {[partner, me].filter((a): a is NonNullable<typeof a> => !!a).map((a) => (
               <div key={a.userId}>
                 <p className="text-sm font-bold">{a.avatarName ?? a.nickname}</p>
                 <p className="text-xs text-muted">{a.streak > 0 ? `🔥 ${a.streak}日連続` : "—"}</p>
@@ -144,7 +147,7 @@ const MENU = [
   { href: "/gacha/dex", label: "図鑑", icon: "book" },
   { href: "/gacha/album", label: "アルバム", icon: "photo" },
   { href: "/gacha/exchange", label: "交換", icon: "gift" },
-  { href: "/gacha/draw#quests", label: "クエスト", icon: "clear" },
+  { href: "/gacha/dex", label: "アイテム売却", icon: "point" },
 ] as const;
 
 /** ガチャのトップ（プロトタイプの画面）：ロゴ・チケット・二人の舞台・メニュー */
@@ -162,9 +165,9 @@ export function GachaRoom() {
       {data && me ? (
         <>
           <RescueBanner rescue={r.rescue} restored={r.restored} />
-          <Stage me={me} partner={partner ?? null} sad={!!r.rescue} tier={tier} scale={2} onStrokes={(n) => void r.report(n)} />
+          <Stage me={me} partner={partner ?? null} sad={!!r.rescue} tier={tier} scale={1.5} onStrokes={r.stroke} />
           <div className="flex justify-around text-center">
-            {[me, partner].filter((a): a is NonNullable<typeof a> => !!a).map((a) => (
+            {[partner, me].filter((a): a is NonNullable<typeof a> => !!a).map((a) => (
               <div key={a.userId}>
                 <p className="text-sm font-bold">{a.avatarName ?? a.nickname}</p>
                 <p className="text-xs text-muted">{a.streak > 0 ? `🔥 ${a.streak}日連続` : "—"}</p>
@@ -174,6 +177,7 @@ export function GachaRoom() {
           <Notices data={data} />
         </>
       ) : <div className="h-64 rounded-[1.75rem] border-[3px] border-[#f4a9c6] bg-white/70" aria-busy />}
+      {home && <QuestsCard quests={home.quests} allBonusGranted={home.allBonusGranted} onChanged={load} />}
       <div>
         <p className="text-[10px] font-bold tracking-widest text-[#c4467a]">ROOM MENU</p>
         <h2 className="mb-2 text-lg font-extrabold text-[#6b3a56]">メニュー</h2>
@@ -182,7 +186,6 @@ export function GachaRoom() {
             <Link key={m.href} href={m.href} className="flex items-center gap-3 rounded-2xl border-2 border-[#f4a9c6] bg-white p-3 shadow-[0_3px_0_#f4a9c6] active:translate-y-px">
               <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#f3ecfb]"><img src={`/gacha/ui/${m.icon}.png`} alt="" className="h-8 w-8 object-contain" /></span>
               <span className="text-sm font-extrabold text-[#6b3a56]">{m.label}</span>
-              {m.label === "クエスト" && home && home.quests.some((q) => q.done && !q.claimed) && <span aria-label="受け取れます" className="ml-auto h-2.5 w-2.5 rounded-full bg-[#ec4899]" />}
             </Link>
           ))}
           {home?.isAdmin && (
