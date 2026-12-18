@@ -122,7 +122,7 @@ function PartStage({ edit, parts, defaultItems, onChange }: { edit: { id?: strin
   const up = () => { drag.current = null; };
   const num = (k: keyof Placement, label: string, min: number, max: number) => (
     <label className="flex flex-col text-xs">{label}
-      <input type="number" inputMode="numeric" className={`${inputClass} px-2`} min={min} max={max} value={p[k]} onChange={(e) => { const v = Math.round(Number(e.target.value)); if (Number.isFinite(v)) set({ [k]: Math.min(max, Math.max(min, v)) }); }} />
+      <input type="number" inputMode="numeric" className={`${inputClass} !px-1 text-center text-sm`} min={min} max={max} value={p[k]} onChange={(e) => { const v = Math.round(Number(e.target.value)); if (Number.isFinite(v)) set({ [k]: Math.min(max, Math.max(min, v)) }); }} />
     </label>
   );
   const nudge = (dx: number, dy: number) => set({ x: p.x + dx, y: p.y + dy });
