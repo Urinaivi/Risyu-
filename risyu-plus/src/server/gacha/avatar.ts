@@ -250,7 +250,7 @@ export async function recentSecrets(now = new Date()) {
   const rows = await query<{ nickname: string; part_name: string; created_at: Date }>(
     `select u.nickname, p.name as part_name, n.created_at from public.gacha_secret_notices n
        join public.users u on u.id = n.user_id join public.gacha_parts p on p.id = n.part_id
-      where n.created_at > $1::timestamptz - interval '3 days' order by n.created_at desc limit 5`, [now]);
+      where n.created_at > $1::timestamptz - interval '24 hours' order by n.created_at desc limit 5`, [now]);
   return rows.map((r) => ({ nickname: r.nickname, partName: r.part_name, at: r.created_at.toISOString() }));
 }
 

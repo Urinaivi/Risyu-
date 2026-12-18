@@ -38,7 +38,7 @@ function History() {
   if (!data) return <p className="text-sm text-muted">読み込み中…</p>;
   return (
     <div>
-      <p className="mb-3 rounded-2xl bg-accent-soft p-3 text-center text-sm">いまの残高 <b className="text-lg text-primary">{pt(data.points)}</b></p>
+      <p className="mb-3 rounded-2xl bg-accent-soft p-3 text-center text-sm">いまの残高 <img src="/gacha/ui/point.png" alt="" className="mx-1 inline-block h-6 w-6 object-contain align-middle" /><b className="text-lg text-primary">{pt(data.points)}</b></p>
       {data.items.length === 0 ? (
         <p className="py-6 text-center text-sm text-muted">まだ履歴はありません。クリアするとポイントがたまります</p>
       ) : (
@@ -165,7 +165,7 @@ export function PointsHome() {
             <li key={d.date} className={`flex flex-col items-center gap-1 rounded-2xl border py-2 text-xs ${d.state === "today" ? "border-primary bg-accent-soft" : "border-border bg-field"}`}>
               <span className="font-semibold">{WD[i]}</span>
               <span aria-label={{ cleared: "クリア", missed: "未達成", today: "今日", future: "これから" }[d.state]} className="text-lg leading-none">
-                {d.state === "cleared" ? <img src="/gacha/ui/clear.png" alt="" className="mx-auto h-7 w-7 object-contain" /> : d.state === "missed" ? "・" : d.state === "today" ? "☆" : "　"}
+                {d.state === "cleared" ? <img src="/gacha/ui/clear.png" alt="" className="mx-auto h-7 w-7 object-contain" /> : d.state === "missed" ? "・" : "　"}
               </span>
               <span className="text-[0.65rem] text-muted">{md(d.date)}</span>
             </li>

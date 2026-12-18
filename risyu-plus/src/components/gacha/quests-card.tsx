@@ -16,7 +16,6 @@ export function QuestsCard({ quests, allBonusGranted, onChanged }: { quests: Que
   }
   return (
     <section aria-label="今日のクエスト" className="rounded-2xl border-2 border-[#f4a9c6] bg-white p-3 shadow-[0_3px_0_#f4a9c6]">
-      <p className="text-[10px] font-bold tracking-widest text-[#c4467a]">DAILY QUEST</p>
       <h2 className="mb-2 text-lg font-extrabold text-[#6b3a56]">今日のクエスト</h2>
       <ul className="flex flex-col gap-2">
         {quests.map((q) => (

@@ -190,7 +190,6 @@ export function GachaRoom() {
       ) : <div className="h-64 rounded-[1.75rem] border-[3px] border-accent bg-surface/70" aria-busy />}
       {home && <QuestsCard quests={home.quests} allBonusGranted={home.allBonusGranted} onChanged={load} />}
       <div>
-        <p className="text-[10px] font-bold tracking-widest text-[#c4467a]">ROOM MENU</p>
         <h2 className="mb-2 text-lg font-extrabold text-[#6b3a56]">メニュー</h2>
         <div className="grid grid-cols-2 gap-3">
           {MENU.map((m) => (
