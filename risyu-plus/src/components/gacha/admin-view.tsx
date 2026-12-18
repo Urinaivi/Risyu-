@@ -95,7 +95,27 @@ function PartStage({ edit, parts, defaultItems, onChange }: { edit: { id?: strin
   const [tryItems, setTryItems] = useState<string[]>(() => defaultItems.filter((id) => id !== edit.id));
   const [tab, setTab] = useState<Category>(edit.category);
   const [note, setNote] = useState<string | null>(null);
+  const [nat, setNat] = useState<{ w: number; h: number } | null>(null);
+  const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (!edit.imagePath) return;
+    const im = new Image();
+    im.onload = () => { setAnchor(null); setNat({ w: im.naturalWidth || CANVAS_W, h: im.naturalHeight || CANVAS_H }); };
+    im.src = edit.imagePath;
+  }, [edit.imagePath]);
+  const nw = nat?.w ?? CANVAS_W, nh = nat?.h ?? CANVAS_H;
+  const fit = Math.min(CANVAS_W / nw, CANVAS_H / nh);
   const p: Placement = edit.placement ?? { x: 0, y: 0, w: CANVAS_W, h: CANVAS_H, rot: 0 };
+  const ax = anchor?.x ?? nw / 2, ay = anchor?.y ?? nh / 2;
+  const sx = p.w / nw, sy = p.h / nh;
+  const ptX = p.x + ax * sx, ptY = p.y + ay * sy; // 基準点（青い点）のキャンバス上の位置
+  const rd = (v: number) => Math.round(v * 100) / 100;
+  const clampN = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+  const setScale = (nsx: number, nsy: number) => {
+    const w = Math.max(1, Math.round(nw * clampN(nsx, 0.05, 6))), h = Math.max(1, Math.round(nh * clampN(nsy, 0.05, 6)));
+    onChange({ ...p, w, h, x: Math.round(ptX - ax * (w / nw)), y: Math.round(ptY - ay * (h / nh)) });
+  };
+  const setPt = (X: number, Y: number) => onChange({ ...p, x: Math.round(X - ax * sx), y: Math.round(Y - ay * sy) });
   const set = (patch: Partial<Placement>) => onChange({ ...p, ...patch });
   const me: PartLite = { id: EDIT_ID, category: edit.category, imagePath: edit.imagePath, placement: edit.placement, solo: edit.auraSolo, name: "編集中" };
   const byId = new Map<string, PartLite>(parts.filter((x) => x.id !== edit.id).map((x) => [x.id, x as PartLite]));
@@ -103,6 +123,9 @@ function PartStage({ edit, parts, defaultItems, onChange }: { edit: { id?: strin
   // 編集中のパーツを着けた状態（同じカテゴリの試着は入れ替わる）
   const worn = toggleItem({ items: tryItems.filter((id) => get(id)) }, me, get).eq;
   const layers = layerList(worn, get);
+  const meRaw: PartLite = { ...me, placement: null };
+  const getRaw = (id: string) => (id === EDIT_ID ? meRaw : byId.get(id));
+  const layersBefore = layerList(toggleItem({ items: tryItems.filter((id) => getRaw(id)) }, meRaw, getRaw).eq, getRaw);
   const toggleTry = (x: Part) => {
     setNote(null);
     if (tryItems.includes(x.id)) { setTryItems(tryItems.filter((id) => id !== x.id)); return; }
@@ -120,9 +143,11 @@ function PartStage({ edit, parts, defaultItems, onChange }: { edit: { id?: strin
     onChange({ ...p, x: Math.round(d.ox + (e.clientX - d.px) * d.k), y: Math.round(d.oy + (e.clientY - d.py) * d.k) });
   }
   const up = () => { drag.current = null; };
-  const num = (k: keyof Placement, label: string, min: number, max: number) => (
-    <label className="flex flex-col text-xs">{label}
-      <input type="number" inputMode="numeric" className={`${inputClass} !px-1 text-center text-sm`} min={min} max={max} value={p[k]} onChange={(e) => { const v = Math.round(Number(e.target.value)); if (Number.isFinite(v)) set({ [k]: Math.min(max, Math.max(min, v)) }); }} />
+  const ctl = (label: string, v: number, lo: number, hi: number, step: number, on: (n: number) => void) => (
+    <label key={label} className="flex min-w-0 flex-col gap-1 text-xs">
+      <span className="flex items-center justify-between gap-2"><span className="min-w-0 flex-1">{label}</span>
+        <input type="number" inputMode="decimal" step={step} className={`${inputClass} !w-20 !px-2 text-right text-sm`} value={v} onChange={(e) => { const n = Number(e.target.value); if (Number.isFinite(n)) on(clampN(n, lo, hi)); }} /></span>
+      <input type="range" min={lo} max={hi} step={step} value={clampN(v, lo, hi)} onChange={(e) => on(Number(e.target.value))} className="w-full accent-accent" disabled={!edit.imagePath} />
     </label>
   );
   const nudge = (dx: number, dy: number) => set({ x: p.x + dx, y: p.y + dy });
@@ -130,6 +155,15 @@ function PartStage({ edit, parts, defaultItems, onChange }: { edit: { id?: strin
   const list = parts.filter((x) => x.category === tab && x.id !== edit.id && x.imagePath);
   return (
     <div className="flex flex-col gap-3">
+      {edit.imagePath && (
+        <>
+          <p className="text-center text-xs font-bold">調整前（元の絵）</p>
+          <div className="relative mx-auto w-full max-w-[200px] overflow-hidden rounded-2xl border border-border" style={{ aspectRatio: `${CANVAS_W} / ${CANVAS_H}`, background: "linear-gradient(var(--surface), var(--accent-soft))" }}>
+            <AvatarStack layers={layersBefore} scale={200 / CANVAS_W} label="調整前" fluid />
+          </div>
+          <p className="text-center text-xs font-bold">調整後（ドラッグで移動）</p>
+        </>
+      )}
       <div ref={box} className="relative mx-auto w-full max-w-[300px] overflow-hidden rounded-2xl border border-border" style={{ aspectRatio: `${CANVAS_W} / ${CANVAS_H}`, background: "linear-gradient(var(--surface), var(--accent-soft))", touchAction: "none" }}>
         <AvatarStack layers={layers} scale={300 / CANVAS_W} label="試着プレビュー" fluid />
         {edit.imagePath && (
@@ -137,11 +171,25 @@ function PartStage({ edit, parts, defaultItems, onChange }: { edit: { id?: strin
             onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
             onKeyDown={(e) => { const m: Record<string, [number, number]> = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }; if (m[e.key]) { e.preventDefault(); nudge(...m[e.key]); } }}
             className="absolute cursor-grab touch-none border-2 border-dashed border-accent-strong/70 active:cursor-grabbing"
-            style={{ left: `${(p.x / CANVAS_W) * 100}%`, top: `${(p.y / CANVAS_H) * 100}%`, width: `${(p.w / CANVAS_W) * 100}%`, height: `${(p.h / CANVAS_H) * 100}%`, transform: p.rot ? `rotate(${p.rot}deg)` : undefined }} />
+            style={{ left: `${(p.x / CANVAS_W) * 100}%`, top: `${(p.y / CANVAS_H) * 100}%`, width: `${(p.w / CANVAS_W) * 100}%`, height: `${(p.h / CANVAS_H) * 100}%`, transform: p.rot ? `rotate(${p.rot}deg)` : undefined, transformOrigin: `${(ax / nw) * 100}% ${(ay / nh) * 100}%` }}>
+            <span className="pointer-events-none absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-blue-600 shadow" style={{ left: `${(ax / nw) * 100}%`, top: `${(ay / nh) * 100}%` }} />
+          </div>
         )}
       </div>
       <p className="text-center text-xs text-muted">{!edit.imagePath ? "先に絵を選んでください" : edit.placement ? "点線の枠をドラッグして位置を合わせます" : "位置は未設定（キャンバス全体）。枠をドラッグすると位置が決まります"}</p>
-      <div className="grid grid-cols-5 gap-1">{num("x", "X", -400, 600)}{num("y", "Y", -400, 600)}{num("w", "幅", 1, 800)}{num("h", "高さ", 1, 800)}{num("rot", "角度", -360, 360)}</div>
+      <div className="flex flex-col gap-2">
+        {ctl("全体倍率（縦横を同じ値に設定）", rd((sx + sy) / 2), 0.05, 4, 0.01, (v) => setScale(v, v))}
+        <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+          {ctl("横方向の倍率", rd(sx), 0.05, 4, 0.01, (v) => setScale(v, sy))}
+          {ctl("縦方向の倍率", rd(sy), 0.05, 4, 0.01, (v) => setScale(sx, v))}
+          {ctl("X移動（px）", Math.round(ptX), -60, CANVAS_W + 60, 1, (v) => setPt(v, ptY))}
+          {ctl("Y移動（px）", Math.round(ptY), -60, CANVAS_H + 60, 1, (v) => setPt(ptX, v))}
+          {ctl("基準点X（元画像px）", Math.round(ax), 0, nw, 1, (v) => setAnchor({ x: v, y: ay }))}
+          {ctl("基準点Y（元画像px）", Math.round(ay), 0, nh, 1, (v) => setAnchor({ x: ax, y: v }))}
+          {ctl("角度（度）", p.rot, -180, 180, 1, (v) => set({ rot: v }))}
+        </div>
+        <p className="text-xs text-muted">基準点（青い点）は拡大縮小と回転の中心です。X移動・Y移動は、青い点がキャンバスのどこに来るかを表します（左上が0,0／キャンバスは{CANVAS_W}×{CANVAS_H}）。倍率を変えても青い点は動きません。</p>
+      </div>
       <div className="flex items-center gap-2">
         <div className="grid grid-cols-4 gap-1">
           <button type="button" className={btn} aria-label="左へ" onClick={() => nudge(-1, 0)}>←</button>
@@ -150,7 +198,7 @@ function PartStage({ edit, parts, defaultItems, onChange }: { edit: { id?: strin
           <button type="button" className={btn} aria-label="右へ" onClick={() => nudge(1, 0)}>→</button>
         </div>
         <div className="grid min-w-0 flex-1 grid-cols-2 gap-1">
-          <button type="button" className="min-h-11 rounded-xl border border-border text-xs font-bold" onClick={() => onChange({ x: 0, y: 0, w: CANVAS_W, h: CANVAS_H, rot: 0 })}>全体に合わせる</button>
+          <button type="button" className="min-h-11 rounded-xl border border-border text-xs font-bold" onClick={() => { const w = Math.round(nw * fit), h = Math.round(nh * fit); onChange({ x: Math.round((CANVAS_W - w) / 2), y: Math.round((CANVAS_H - h) / 2), w, h, rot: 0 }); }}>全体に合わせる</button>
           <button type="button" className="min-h-11 rounded-xl border border-border text-xs font-bold" onClick={() => onChange(null)}>位置を決めない</button>
         </div>
       </div>
