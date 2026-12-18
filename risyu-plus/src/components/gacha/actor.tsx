@@ -119,6 +119,9 @@ export function useActor(o: { tier: number; screen: Screen; startX: number; star
   return { action, x, face, walkMs, fx, bind, perform, expr };
 }
 
+/** キャンバスの下端から、足の裏までのドット数（ベースボディは y=116 で終わる） */
+export const FOOT_GAP = CANVAS_H - 116;
+
 export function Actor({ layers, faces, scale, label, actor, tier, shift = 0 }: {
   layers: Layer[]; faces?: Partial<Record<ExprKey, Layer[]>>; scale: number; label: string; actor: ReturnType<typeof useActor>; tier: number; shift?: number;
 }) {
@@ -133,7 +136,8 @@ export function Actor({ layers, faces, scale, label, actor, tier, shift = 0 }: {
         transition: walkMs ? `left ${walkMs}ms linear` : "transform .6s ease",
         transform: shift ? `translateX(${shift}%)` : undefined,
       }}>
-      <span aria-hidden className="pointer-events-none absolute bottom-0 left-1/2 h-3 w-3/4 -translate-x-1/2 rounded-full bg-[#b07a9a]/25 blur-[2px]" />
+      {/* 影は足もとに置く（キャンバスの下には、足から30ドットぶんの余白がある） */}
+      <span aria-hidden className="pointer-events-none absolute left-1/2 -translate-x-1/2 rounded-[50%] bg-text/15 blur-[1.5px]" style={{ bottom: FOOT_GAP * scale - 4 * scale, width: 54 * scale, height: 9 * scale }} />
       <div className={`relative ${cls}`} style={{ transform: face === 1 ? "scaleX(-1)" : undefined }}>
         <AvatarStack layers={(actor.expr && faces?.[actor.expr]) || layers} scale={scale} label={label} />
       </div>

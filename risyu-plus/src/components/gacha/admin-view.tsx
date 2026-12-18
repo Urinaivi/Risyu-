@@ -1,10 +1,10 @@
 /* eslint-disable @next/next/no-img-element */
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Card, ConfirmButton, ErrorText, Field, Modal, inputClass } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
-import { BODY_IMAGE, CANVAS_H, CANVAS_W, CATEGORY_LABEL, FACE_CATS, applyFace, layerList, toggleItem, type Placement } from "@/lib/gacha/avatar";
+import { CANVAS_H, CANVAS_W, CATEGORY_LABEL, DRESS_TABS, FACE_CATS, applyFace, layerList, toggleItem, type PartLite, type Placement } from "@/lib/gacha/avatar";
 import { AvatarStack } from "./avatar-stack";
 import { RARITIES, ratesTotal, type Category, type Rarity, type Rates } from "@/lib/gacha/engine";
 
@@ -86,43 +86,99 @@ function ImageField({ kind, value, onChange }: { kind: "part" | "theme"; value: 
   );
 }
 
-/** パーツの位置・大きさ・角度を、ベースボディに重ねて合わせる（専用編集画面） */
-function PlacementEditor({ imagePath, category, value, onChange }: { imagePath: string | null; category: Category; value: Placement | null; onChange: (p: Placement | null) => void }) {
-  const S = 2;
-  const p = value ?? { x: 0, y: 0, w: CANVAS_W, h: CANVAS_H, rot: 0 };
+const EDIT_ID = "__editing__";
+
+/** パーツの編集画面：ベースボディに重ねて、ドラッグで位置を決める。ほかのアイテムを試着して、組み合わせも見られる */
+function PartStage({ edit, parts, defaultItems, onChange }: { edit: { id?: string; category: Category; imagePath: string | null; placement: Placement | null; auraSolo?: boolean }; parts: Part[]; defaultItems: string[]; onChange: (p: Placement | null) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ px: number; py: number; ox: number; oy: number; k: number } | null>(null);
+  const [tryItems, setTryItems] = useState<string[]>(() => defaultItems.filter((id) => id !== edit.id));
+  const [tab, setTab] = useState<Category>(edit.category);
+  const [note, setNote] = useState<string | null>(null);
+  const p: Placement = edit.placement ?? { x: 0, y: 0, w: CANVAS_W, h: CANVAS_H, rot: 0 };
   const set = (patch: Partial<Placement>) => onChange({ ...p, ...patch });
+  const me: PartLite = { id: EDIT_ID, category: edit.category, imagePath: edit.imagePath, placement: edit.placement, solo: edit.auraSolo, name: "編集中" };
+  const byId = new Map<string, PartLite>(parts.filter((x) => x.id !== edit.id).map((x) => [x.id, x as PartLite]));
+  const get = (id: string) => (id === EDIT_ID ? me : byId.get(id));
+  // 編集中のパーツを着けた状態（同じカテゴリの試着は入れ替わる）
+  const worn = toggleItem({ items: tryItems.filter((id) => get(id)) }, me, get).eq;
+  const layers = layerList(worn, get);
+  const toggleTry = (x: Part) => {
+    setNote(null);
+    if (tryItems.includes(x.id)) { setTryItems(tryItems.filter((id) => id !== x.id)); return; }
+    const r = toggleItem({ items: tryItems }, x as PartLite, get);
+    if (r.error) { setNote(r.error); return; }
+    setTryItems(r.eq.items);
+  };
+  function down(e: React.PointerEvent<HTMLDivElement>) {
+    if (!edit.imagePath || !box.current) return;
+    e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { px: e.clientX, py: e.clientY, ox: p.x, oy: p.y, k: CANVAS_W / box.current.getBoundingClientRect().width };
+  }
+  function move(e: React.PointerEvent<HTMLDivElement>) {
+    const d = drag.current; if (!d) return;
+    onChange({ ...p, x: Math.round(d.ox + (e.clientX - d.px) * d.k), y: Math.round(d.oy + (e.clientY - d.py) * d.k) });
+  }
+  const up = () => { drag.current = null; };
   const num = (k: keyof Placement, label: string, min: number, max: number) => (
     <label className="flex flex-col text-xs">{label}
-      <input type="number" inputMode="numeric" className={inputClass} min={min} max={max} value={p[k]} onChange={(e) => { const v = Math.round(Number(e.target.value)); if (Number.isFinite(v)) set({ [k]: Math.min(max, Math.max(min, v)) }); }} />
+      <input type="number" inputMode="numeric" className={`${inputClass} px-2`} min={min} max={max} value={p[k]} onChange={(e) => { const v = Math.round(Number(e.target.value)); if (Number.isFinite(v)) set({ [k]: Math.min(max, Math.max(min, v)) }); }} />
     </label>
   );
   const nudge = (dx: number, dy: number) => set({ x: p.x + dx, y: p.y + dy });
   const btn = "min-h-11 min-w-11 rounded-xl border border-border bg-surface text-lg font-bold";
-  const behind = category === "aura" || category === "back_hair";
+  const list = parts.filter((x) => x.category === tab && x.id !== edit.id && x.imagePath);
   return (
-    <div className="flex flex-col gap-2">
-      <div className="relative mx-auto overflow-hidden rounded-2xl border border-border" style={{ width: CANVAS_W * S, height: CANVAS_H * S, background: "linear-gradient(#fff7fa, #ffe3ec)" }}>
-        {behind && imagePath && <PartImg src={imagePath} p={p} S={S} />}
-        <img src={BODY_IMAGE} alt="" draggable={false} className="absolute inset-0" style={{ width: CANVAS_W * S, height: CANVAS_H * S, imageRendering: "pixelated" }} />
-        {!behind && imagePath && <PartImg src={imagePath} p={p} S={S} />}
+    <div className="flex flex-col gap-3">
+      <div ref={box} className="relative mx-auto w-full max-w-[300px] overflow-hidden rounded-2xl border border-border" style={{ aspectRatio: `${CANVAS_W} / ${CANVAS_H}`, background: "linear-gradient(var(--surface), var(--accent-soft))", touchAction: "none" }}>
+        <AvatarStack layers={layers} scale={300 / CANVAS_W} label="試着プレビュー" fluid />
+        {edit.imagePath && (
+          <div role="slider" aria-label="パーツの位置（ドラッグで動かす）" aria-valuenow={p.x} tabIndex={0}
+            onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+            onKeyDown={(e) => { const m: Record<string, [number, number]> = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }; if (m[e.key]) { e.preventDefault(); nudge(...m[e.key]); } }}
+            className="absolute cursor-grab touch-none border-2 border-dashed border-accent-strong/70 active:cursor-grabbing"
+            style={{ left: `${(p.x / CANVAS_W) * 100}%`, top: `${(p.y / CANVAS_H) * 100}%`, width: `${(p.w / CANVAS_W) * 100}%`, height: `${(p.h / CANVAS_H) * 100}%`, transform: p.rot ? `rotate(${p.rot}deg)` : undefined }} />
+        )}
       </div>
-      <p className="text-center text-xs text-muted">{value ? "手で決めた位置です" : "位置を決めていないので、キャンバス全体に重ねます"}</p>
-      <div className="mx-auto grid grid-cols-3 gap-1">
-        <span /><button type="button" className={btn} aria-label="上へ" onClick={() => nudge(0, -1)}>↑</button><span />
-        <button type="button" className={btn} aria-label="左へ" onClick={() => nudge(-1, 0)}>←</button>
-        <button type="button" className={btn} aria-label="下へ" onClick={() => nudge(0, 1)}>↓</button>
-        <button type="button" className={btn} aria-label="右へ" onClick={() => nudge(1, 0)}>→</button>
-      </div>
+      <p className="text-center text-xs text-muted">{!edit.imagePath ? "先に絵を選んでください" : edit.placement ? "点線の枠をドラッグして位置を合わせます" : "位置は未設定（キャンバス全体）。枠をドラッグすると位置が決まります"}</p>
       <div className="grid grid-cols-5 gap-1">{num("x", "X", -400, 600)}{num("y", "Y", -400, 600)}{num("w", "幅", 1, 800)}{num("h", "高さ", 1, 800)}{num("rot", "角度", -360, 360)}</div>
-      <div className="flex gap-2">
-        <button type="button" className="min-h-11 flex-1 rounded-xl border border-border text-xs font-bold" onClick={() => onChange({ x: 0, y: 0, w: CANVAS_W, h: CANVAS_H, rot: 0 })}>全体に合わせる</button>
-        <button type="button" className="min-h-11 flex-1 rounded-xl border border-border text-xs font-bold" onClick={() => onChange(null)}>位置を決めない</button>
+      <div className="flex items-center gap-2">
+        <div className="grid grid-cols-4 gap-1">
+          <button type="button" className={btn} aria-label="左へ" onClick={() => nudge(-1, 0)}>←</button>
+          <button type="button" className={btn} aria-label="上へ" onClick={() => nudge(0, -1)}>↑</button>
+          <button type="button" className={btn} aria-label="下へ" onClick={() => nudge(0, 1)}>↓</button>
+          <button type="button" className={btn} aria-label="右へ" onClick={() => nudge(1, 0)}>→</button>
+        </div>
+        <div className="grid min-w-0 flex-1 grid-cols-2 gap-1">
+          <button type="button" className="min-h-11 rounded-xl border border-border text-xs font-bold" onClick={() => onChange({ x: 0, y: 0, w: CANVAS_W, h: CANVAS_H, rot: 0 })}>全体に合わせる</button>
+          <button type="button" className="min-h-11 rounded-xl border border-border text-xs font-bold" onClick={() => onChange(null)}>位置を決めない</button>
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-border p-2">
+        <p className="mb-1 text-sm font-bold">試着（ほかのアイテムと組み合わせる）</p>
+        <div className="mb-2 flex flex-wrap gap-1">
+          <button type="button" className="min-h-9 rounded-full border border-border px-3 text-xs font-bold" onClick={() => { setTryItems(defaultItems.filter((id) => id !== edit.id)); setNote(null); }}>初期装備にする</button>
+          <button type="button" className="min-h-9 rounded-full border border-border px-3 text-xs font-bold" onClick={() => { setTryItems([]); setNote(null); }}>ぜんぶ外す</button>
+        </div>
+        <div role="tablist" className="mb-2 flex gap-1 overflow-x-auto pb-1">
+          {DRESS_TABS.map((c) => <button key={c} role="tab" aria-selected={tab === c} type="button" onClick={() => setTab(c)} className={`min-h-9 shrink-0 rounded-full px-3 text-xs font-bold ${tab === c ? "bg-accent text-white" : "bg-accent-soft"}`}>{CATEGORY_LABEL[c]}</button>)}
+        </div>
+        {note && <p role="alert" className="mb-1 text-xs text-danger">{note}</p>}
+        {list.length === 0 ? <p className="py-2 text-center text-xs text-muted">このカテゴリには、試着できるパーツがありません</p> : (
+          <div className="grid max-h-56 grid-cols-4 gap-1 overflow-y-auto">
+            {list.map((x) => (
+              <button key={x.id} type="button" aria-pressed={tryItems.includes(x.id)} onClick={() => toggleTry(x)}
+                className={`flex flex-col items-center rounded-xl border-2 p-1 text-[10px] ${tryItems.includes(x.id) ? "border-accent bg-accent-soft" : "border-border bg-surface"}`}>
+                <img src={x.imagePath ?? ""} alt="" style={{ imageRendering: "pixelated", width: 44, height: 44, objectFit: "contain" }} />
+                <span className="w-full truncate text-center">{x.name}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
-}
-function PartImg({ src, p, S }: { src: string; p: Placement; S: number }) {
-  return <img src={src} alt="" draggable={false} onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} className="absolute" style={{ left: p.x * S, top: p.y * S, width: p.w * S, height: p.h * S, transform: p.rot ? `rotate(${p.rot}deg)` : undefined, imageRendering: "pixelated", opacity: 0.92 }} />;
 }
 
 export function AdminView() {
@@ -247,12 +303,12 @@ function Parts({ d, reload, starter = false }: TabProps & { starter?: boolean })
               {!starter && <Field label="レアリティ"><select className={inputClass} value={edit.rarity} onChange={(e) => setEdit({ ...edit, rarity: e.target.value as Rarity })}>{RARITIES.map((r) => <option key={r}>{r}</option>)}</select></Field>}
             </div>
             <Field label="絵"><ImageField kind="part" value={edit.imagePath ?? null} onChange={(p, size) => setEdit({ ...edit, imagePath: p, ...(size ? { placement: size.w >= CANVAS_W && size.h >= CANVAS_H ? null : { x: 0, y: 0, w: size.w, h: size.h, rot: 0 } } : {}) })} /></Field>
-            <Field label="位置・大きさ・角度（ベースボディに重ねて合わせる）"><PlacementEditor imagePath={edit.imagePath ?? null} category={edit.category ?? "acc"} value={edit.placement ?? null} onChange={(pl) => setEdit({ ...edit, placement: pl })} /></Field>
+            <Field label="位置・大きさ・角度（枠をドラッグして合わせる）"><PartStage edit={{ id: edit.id, category: edit.category ?? "acc", imagePath: edit.imagePath ?? null, placement: edit.placement ?? null, auraSolo: edit.auraSolo }} parts={d.parts} defaultItems={d.defaultItems} onChange={(pl) => setEdit({ ...edit, placement: pl })} /></Field>
             {edit.category === "aura" && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={edit.auraSolo ?? false} onChange={(e) => setEdit({ ...edit, auraSolo: e.target.checked })} />単独のオーラ（着ると、ほかのオーラは外れる）</label>}
             {theme !== "starter" && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={edit.inPool ?? true} onChange={(e) => setEdit({ ...edit, inPool: e.target.checked })} />ガチャで排出する</label>}
             <ErrorText message={err} />
             <Button onClick={save} disabled={!(edit.name ?? "").trim()}>保存</Button>
-            {edit.id && theme !== "starter" && <ConfirmButton label="このパーツを削除" message="削除しますか？（持っている人・引かれた記録があるパーツは削除できません）" confirmLabel="削除する" onConfirm={async () => { const r = await callApi("DELETE", `/api/gacha/admin/parts/${edit.id}`); if (r.ok) { setEdit(null); reload(); } else setErr(r.message); }} />}
+            {edit.id && <ConfirmButton label="このパーツを削除" message={theme === "starter" ? "削除しますか？（初期装備・着せ替え・コーデ・表情からも外れます）" : "削除しますか？（持っている人・引かれた記録があるパーツは削除できません）"} confirmLabel="削除する" onConfirm={async () => { const r = await callApi("DELETE", `/api/gacha/admin/parts/${edit.id}`); if (r.ok) { setEdit(null); reload(); } else setErr(r.message); }} />}
           </div>
         )}
       </Modal>
@@ -471,7 +527,7 @@ function AvatarTab({ d, reload }: TabProps) {
   return (
     <>
       <Card title="初期パーツ">
-        <p className="mb-2 text-xs text-muted">みんなが最初から持っているパーツです。「初期装備」を押したパーツが、まだ着せ替えを保存していない人の見た目になります（同じカテゴリは1つだけ）。保存済みの人の見た目は変わりません。着けている人・初期装備・表情で使っているパーツは削除できません。</p>
+        <p className="mb-2 text-xs text-muted">みんなが最初から持っているパーツです。「初期装備」を押したパーツが、まだ着せ替えを保存していない人の見た目になります（同じカテゴリは1つだけ）。保存済みの人の見た目は変わりません。初期パーツは、使われていても削除できます（初期装備・着せ替え・コーデ・表情からも外れます）。</p>
         <div className="flex flex-col gap-3"><Parts d={d} reload={reload} starter /></div>
       </Card>
       <ExpressionsCard d={d} reload={reload} />

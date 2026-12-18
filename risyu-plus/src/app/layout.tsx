@@ -5,7 +5,7 @@ export const metadata: Metadata = {
   title: "Risyu+",
   description: "二人だけで使うプライベートアプリ",
   robots: { index: false, follow: false },
-  icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },
+  icons: { icon: [{ url: "/favicon.png", type: "image/png" }, { url: "/favicon.ico", sizes: "any" }], apple: "/icons/apple-touch-icon.png" },
   appleWebApp: { capable: true, title: "Risyu+", statusBarStyle: "default" },
 };
 

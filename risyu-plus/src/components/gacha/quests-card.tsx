@@ -1,5 +1,4 @@
 "use client";
-/* eslint-disable @next/next/no-img-element */
 
 import { useState } from "react";
 import { callApi } from "@/lib/api-client";
@@ -22,7 +21,7 @@ export function QuestsCard({ quests, allBonusGranted, onChanged }: { quests: Que
       <ul className="flex flex-col gap-2">
         {quests.map((q) => (
           <li key={q.id} className="flex items-center justify-between gap-2 text-sm">
-            <span className="flex items-center gap-2">{q.claimed ? <img src="/gacha/ui/clear.png" alt="達成" className="h-6 w-6 object-contain" /> : <span aria-hidden>{q.done ? "🎁" : "⬜"}</span>}<span>{q.label}<span className="ml-1 text-xs text-muted">（＋{q.reward}）</span></span></span>
+            <span className="flex items-center gap-2">{q.claimed ? <span role="img" aria-label="達成">✅</span> : <span aria-hidden>{q.done ? "🎁" : "⬜"}</span>}<span>{q.label}<span className="ml-1 text-xs text-muted">（＋{q.reward}）</span></span></span>
             {q.claimed ? <span className="shrink-0 text-xs text-muted">受け取り済み</span>
               : q.done ? <button type="button" className="min-h-9 shrink-0 rounded-full bg-accent px-3 text-xs font-bold text-white" onClick={() => claim(q.id)}>受け取る</button>
               : <span className="shrink-0 text-xs text-muted">まだ</span>}

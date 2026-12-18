@@ -127,13 +127,23 @@ export async function updatePart(id: string, i: Omit<PartInput, "themeId">) {
 /** 誰かが持っている・引かれたことがあるパーツは削除できない。「出さない（排出対象から外す）」にしてもらう */
 export async function deletePart(id: string) {
   await withTx(async (tx) => {
-    const used = await tx.query(`select 1 from public.gacha_items where part_id=$1 union all select 1 from public.gacha_draw_history where part_id=$1 union all select 1 from public.gacha_exchange_items where part_id=$1 union all select 1 from public.gacha_sales where part_id=$1 union all select 1 from public.gacha_secret_notices where part_id=$1 union all select 1 from public.gacha_expressions where $1 in (eyes_part, brow_part, cheek_part, mouth_part) limit 1`, [id]);
-    if (used.length > 0) throw new ApiError("conflict", "このパーツは持っている人・引かれた記録があるので、削除できません。「排出する」をオフにしてください");
     const st = await tx.query<{ theme_id: string }>(`select theme_id from public.gacha_parts where id=$1`, [id]);
-    if (st[0]?.theme_id === STARTER_THEME) {
-      if ((await defaultEquipment(tx)).items.includes(id)) throw new ApiError("conflict", "初期装備に入っているので、削除できません。先に初期装備から外してください");
-      if ((await tx.query(`select 1 from public.gacha_expressions where $1 in (eyes_part, brow_part, cheek_part, mouth_part) limit 1`, [id])).length > 0) throw new ApiError("conflict", "表情セットで使っているので、削除できません");
-      if ((await tx.query(`select 1 from public.gacha_avatars where equipment::text like $1 union all select 1 from public.gacha_outfits where equipment::text like $1 limit 1`, [`%"${id}"%`])).length > 0) throw new ApiError("conflict", "誰かが着けている・コーデに入れているので、削除できません");
+    if (st.length === 0) throw nf("パーツ");
+    if (st[0].theme_id === STARTER_THEME) {
+      // 初期パーツは、全員が持っている扱いなので、使われていても削除できる。初期装備・表情・着けている人・コーデ・下書きから外す
+      const keep = (await defaultEquipment(tx)).items.filter((x) => x !== id);
+      await tx.query(`update public.gacha_settings set default_items = $1`, [JSON.stringify(keep)]);
+      await tx.query(
+        `update public.gacha_expressions set
+           eyes_part = case when eyes_part = $1 then null else eyes_part end, brow_part = case when brow_part = $1 then null else brow_part end,
+           cheek_part = case when cheek_part = $1 then null else cheek_part end, mouth_part = case when mouth_part = $1 then null else mouth_part end`, [id]);
+      const strip = `jsonb_set(equipment, '{items}', coalesce((select jsonb_agg(e) from jsonb_array_elements(equipment->'items') e where e <> to_jsonb($1::text)), '[]'::jsonb))`;
+      for (const t of ["gacha_avatars", "gacha_outfits"])
+        await tx.query(`update public.${t} set equipment = ${strip} where equipment ? 'items' and equipment::text like $2`, [id, `%"${id}"%`]);
+      await tx.query(`delete from public.gacha_dress_drafts where items::text like $1 or base::text like $1`, [`%"${id}"%`]);
+    } else {
+      const used = await tx.query(`select 1 from public.gacha_items where part_id=$1 union all select 1 from public.gacha_draw_history where part_id=$1 union all select 1 from public.gacha_exchange_items where part_id=$1 union all select 1 from public.gacha_sales where part_id=$1 union all select 1 from public.gacha_secret_notices where part_id=$1 union all select 1 from public.gacha_expressions where $1 in (eyes_part, brow_part, cheek_part, mouth_part) limit 1`, [id]);
+      if (used.length > 0) throw new ApiError("conflict", "このパーツは持っている人・引かれた記録・表情で使われているので、削除できません。「排出する」をオフにしてください");
     }
     const r = await tx.query(`delete from public.gacha_parts where id=$1 returning id`, [id]);
     if (r.length === 0) throw nf("パーツ");

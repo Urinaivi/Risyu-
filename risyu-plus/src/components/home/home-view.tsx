@@ -1,3 +1,4 @@
+/* eslint-disable @next/next/no-img-element */
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -112,7 +113,7 @@ export function HomeView() {
       </Card>
 
       <Card title="ポイカツ">
-        <p className="mb-1 text-lg font-semibold">⭐ {data.points.balance.toLocaleString("ja-JP")}ポイント</p>
+        <p className="mb-1 flex items-center gap-1.5 text-lg font-semibold"><img src="/gacha/ui/point.png" alt="" className="h-7 w-7 object-contain" />{data.points.balance.toLocaleString("ja-JP")}ポイント</p>
         <p className="mb-1 text-sm">
           {!data.points.hasGoal ? "今週の目標は、まだ決まっていません。" : data.points.todayCleared ? "今日はクリア済み ✓" : "今日はこれからクリア！"}
           <span className="text-muted">　連続 {data.points.streak} 日</span>

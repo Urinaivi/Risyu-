@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable @next/next/no-img-element */
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Who } from "@/components/people";
@@ -125,7 +126,7 @@ export function PointsHome() {
         <h1 className="text-xl font-bold text-primary">我らのポイカツ</h1>
         <button type="button" onClick={() => setHistory(true)} aria-label="ポイント履歴を開く"
           className="flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-surface px-4 text-sm font-bold text-primary shadow-sm">
-          <span aria-hidden="true">⭐</span>{pt(home.points)}
+          <img src="/gacha/ui/point.png" alt="" className="h-6 w-6 object-contain" />{pt(home.points)}
         </button>
       </div>
       <ErrorText message={error} />
@@ -147,7 +148,7 @@ export function PointsHome() {
 
       <Card title="今日のクリア">
         <p className="mb-3 text-sm">
-          {home.todayCleared ? <>今日はクリア済みです。<b>連続 {home.streak} 日</b></> : <>今日の目標を達成できたら、押してね。クリアすると <b>{pt(home.nextAward)}</b></>}
+          {home.todayCleared ? <><img src="/gacha/ui/special-clear.png" alt="" className="mr-2 inline-block h-10 w-10 object-contain align-middle" />今日はクリア済みです。<b>連続 {home.streak} 日</b></> : <>今日の目標を達成できたら、押してね。クリアすると <b>{pt(home.nextAward)}</b></>}
         </p>
         <div className="grid grid-cols-[1fr_auto] gap-2">
           <Button type="button" busy={busy} disabled={home.todayCleared || !home.goal} onClick={() => clear(true)}>{home.todayCleared ? "クリア済み ✓" : "クリア！"}</Button>
@@ -163,7 +164,7 @@ export function PointsHome() {
             <li key={d.date} className={`flex flex-col items-center gap-1 rounded-2xl border py-2 text-xs ${d.state === "today" ? "border-primary bg-accent-soft" : "border-border bg-field"}`}>
               <span className="font-semibold">{WD[i]}</span>
               <span aria-label={{ cleared: "クリア", missed: "未達成", today: "今日", future: "これから" }[d.state]} className="text-lg leading-none">
-                {d.state === "cleared" ? "💮" : d.state === "missed" ? "・" : d.state === "today" ? "☆" : "　"}
+                {d.state === "cleared" ? <img src="/gacha/ui/clear.png" alt="" className="mx-auto h-7 w-7 object-contain" /> : d.state === "missed" ? "・" : d.state === "today" ? "☆" : "　"}
               </span>
               <span className="text-[0.65rem] text-muted">{md(d.date)}</span>
             </li>

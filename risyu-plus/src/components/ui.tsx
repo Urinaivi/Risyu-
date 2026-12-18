@@ -1,3 +1,4 @@
+/* eslint-disable @next/next/no-img-element */
 "use client";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
@@ -58,7 +59,7 @@ export function ErrorText({ message }: { message: string | null }) {
 export function Shell({ children }: { children: ReactNode }) {
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-4 px-4 py-8">
-      <h1 className="text-center text-2xl font-semibold text-primary">Risyu+</h1>
+      <h1 className="flex justify-center"><img src="/favicon.png" alt="Risyu+" width={96} height={96} className="h-24 w-24 object-contain" /></h1>
       {children}
     </main>
   );

@@ -196,7 +196,7 @@ function ClearsTab({ say }: { say: (m: string) => void }) {
                 return (
                   <div key={u.id} className="flex flex-col gap-1">
                     <ConfirmButton variant="primary" busy={busy}
-                      label={`${u.nickname}：${on ? "💮 クリア" : "・ 未達成"}`}
+                      label={`${u.nickname}：${on ? "クリア" : "・ 未達成"}`}
                       message={`${u.nickname}さんの${mdw(d.date)}を「${on ? "未達成" : "クリア"}」に直します。ポイントは自動で計算し直されます。`}
                       confirmLabel={on ? "未達成にする" : "クリアにする"}
                       onConfirm={() => void set(u.id, u.nickname, d.date, !on)} />

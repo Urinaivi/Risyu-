@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { callApi } from "@/lib/api-client";
-import { CANVAS_H, CANVAS_W, type Layer } from "@/lib/gacha/avatar";
+import { CANVAS_W, type Layer } from "@/lib/gacha/avatar";
 import { LoginBonus } from "./login-bonus";
-import { Actor, useActor, type Cue } from "./actor";
+import { Actor, FOOT_GAP, useActor, type Cue } from "./actor";
 import { QuestsCard, type QuestItem } from "./quests-card";
 import { RescueBanner, useAvatars, useRescue, type AvatarInfo } from "./avatar-data";
 import { canRoam, nextDelayMs } from "@/lib/gacha/behavior";
@@ -55,11 +55,13 @@ export function Stage({ me, partner, tier, scale, sad = false, onStrokes }: { me
     loop();
     return () => clearTimeout(t);
   }, [tier, roam, partner]);
+  const FLOOR = 30;   // 足の裏が、舞台の下から何pxの所に来るか
   return (
-    <div className="relative overflow-hidden rounded-[1.75rem] border-[3px] border-[#f4a9c6] bg-gradient-to-b from-white via-[#fff4f9] to-[#ffe6f1] shadow-[0_4px_0_#f4a9c6]">
-      <div className="relative mx-auto w-full" style={{ height: CANVAS_H * scale + 34 }}>
-        <span aria-hidden className="pointer-events-none absolute inset-x-[-10%] bottom-0 h-16 rounded-[50%] bg-white/90" />
-        <div className="absolute inset-x-3 bottom-5 top-4"
+    <div className="relative overflow-hidden rounded-[1.75rem] border-[3px] border-accent bg-gradient-to-b from-surface via-accent-soft/40 to-accent-soft shadow-[0_4px_0_var(--accent)]">
+      <div className="relative mx-auto w-full" style={{ height: FLOOR + 130 * scale }}>
+        <span aria-hidden className="pointer-events-none absolute inset-x-[-10%] bottom-0 h-16 rounded-[50%] bg-surface/70" />
+        <div className="absolute inset-x-3 top-0"
+          style={{ bottom: FLOOR - FOOT_GAP * scale }}
           onClick={(e) => {
             // 何もない所をタップすると、自分のアバターがそこへ歩く（歩ける段階のときだけ）
             if (e.target !== e.currentTarget || !roam) return;
@@ -147,7 +149,7 @@ const MENU = [
   { href: "/gacha/dex", label: "図鑑", icon: "book" },
   { href: "/gacha/album", label: "アルバム", icon: "photo" },
   { href: "/gacha/exchange", label: "交換", icon: "gift" },
-  { href: "/gacha/dex", label: "アイテム売却", icon: "point" },
+  { href: "/gacha/dex", label: "アイテム売却", icon: "ticket" },
 ] as const;
 
 /** ガチャのトップ（プロトタイプの画面）：ロゴ・チケット・二人の舞台・メニュー */
@@ -176,7 +178,7 @@ export function GachaRoom() {
           </div>
           <Notices data={data} />
         </>
-      ) : <div className="h-64 rounded-[1.75rem] border-[3px] border-[#f4a9c6] bg-white/70" aria-busy />}
+      ) : <div className="h-64 rounded-[1.75rem] border-[3px] border-accent bg-surface/70" aria-busy />}
       {home && <QuestsCard quests={home.quests} allBonusGranted={home.allBonusGranted} onChanged={load} />}
       <div>
         <p className="text-[10px] font-bold tracking-widest text-[#c4467a]">ROOM MENU</p>

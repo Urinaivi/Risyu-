@@ -59,11 +59,11 @@ async function ownedCounts(q: Pick<Tx, "query">, userId: string): Promise<Map<st
 export async function defaultEquipment(q: Pick<Tx, "query">): Promise<Equipment> {
   const r = await q.query<{ default_items: unknown }>(`select default_items from public.gacha_settings`);
   const v = r[0]?.default_items;
-  if (!Array.isArray(v) || v.length === 0) return DEFAULT_EQUIPMENT;
+  if (!Array.isArray(v)) return DEFAULT_EQUIPMENT;   // 管理画面で決めていなければ、組み込みの4点
   const ids = v.filter((x): x is string => typeof x === "string");
   const ok = await q.query<{ id: string }>(`select id from public.gacha_parts where theme_id = $1 and id = any($2)`, [STARTER_THEME, ids]);
   const have = new Set(ok.map((x) => x.id));
-  return ids.every((id) => have.has(id)) ? { items: ids } : DEFAULT_EQUIPMENT;
+  return { items: ids.filter((id) => have.has(id)) };
 }
 export async function loadEquipment(q: Pick<Tx, "query">, userId: string) {
   const r = await q.query<{ name: string | null; equipment: unknown }>(`select name, equipment from public.gacha_avatars where user_id=$1`, [userId]);
