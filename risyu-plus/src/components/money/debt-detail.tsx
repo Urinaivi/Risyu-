@@ -112,7 +112,7 @@ export function DebtDetail({ id }: { id: string }) {
           <form onSubmit={addPayment}>
             <ErrorText message={localError ?? pay.error} />
             <Field label="返済額（円）" hint={`残額 ${formatYen(d.remaining)} まで`}><input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} className={inputClass} /></Field>
-            <Field label="返済日"><input type="date" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} required className={inputClass} /></Field>
+            <Field label="返済日"><input type="date" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} required className={`${inputClass} min-w-0 max-w-full appearance-none`} /></Field>
             <Field label="メモ（任意）"><input value={memo} onChange={(e) => setMemo(e.target.value)} maxLength={200} className={inputClass} /></Field>
             <div className="flex flex-col gap-2">
               <Button type="submit" busy={pay.busy}>返済を登録</Button>

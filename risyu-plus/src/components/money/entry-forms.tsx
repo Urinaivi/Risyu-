@@ -49,9 +49,9 @@ function CommonFields({ title, setTitle, memo, setMemo, date, setDate, time, set
         <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={50} required className={inputClass} />
       </Field>
       <Field group label="日付と時刻">
-        <div className="grid grid-cols-[3fr_2fr] gap-2">
-          <input type="date" aria-label="日付" value={date} onChange={(e) => setDate(e.target.value)} required min="2000-01-01" max="2100-12-31" className={inputClass} />
-          <input type="time" aria-label="時刻（時分）" value={time} onChange={(e) => setTime(e.target.value)} className={inputClass} />
+        <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-2">
+          <input type="date" aria-label="日付" value={date} onChange={(e) => setDate(e.target.value)} required min="2000-01-01" max="2100-12-31" className={`${inputClass} min-w-0 max-w-full appearance-none !px-3 text-center text-sm`} />
+          <input type="time" aria-label="時刻（時分）" value={time} onChange={(e) => setTime(e.target.value)} className={`${inputClass} min-w-0 max-w-full appearance-none !px-3 text-center text-sm`} />
         </div>
       </Field>
       <Field label="メモ（任意）" hint="200文字以内">

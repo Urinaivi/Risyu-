@@ -12,7 +12,7 @@ type Day = { date: string; state: "cleared" | "missed" | "today" | "future"; cle
 type Home = {
   today: string; weekStart: string; goal: { dailyLimit: number | null; weeklyLimit: number | null } | null;
   todayCleared: boolean; streak: number; points: number; nextAward: number; week: Day[];
-  partner: { id: string; nickname: string; streak: number; todayCleared: boolean; hasGoal: boolean; points: number } | null;
+  partner: { id: string; nickname: string; streak: number; todayCleared: boolean; hasGoal: boolean; goal: { dailyLimit: number | null; weeklyLimit: number | null } | null; points: number } | null;
   isAdmin: boolean; inbox: Inbox;
 };
 type LedgerItem = { id: string; kind: "earn" | "adjust" | "spend" | "refund"; amount: number; balanceAfter: number; forDate: string | null; note: string; createdAt: string };
@@ -116,6 +116,7 @@ export function PointsHome() {
   }
 
   if (!home) return <div className="flex flex-col gap-4"><ErrorText message={error} />{!error && <p className="text-sm text-muted">読み込み中…</p>}</div>;
+  const limitText = (g: Home["goal"]) => g ? [g.dailyLimit !== null ? `1日 ${formatYen(g.dailyLimit)}以内` : null, g.weeklyLimit !== null ? `1週間 ${formatYen(g.weeklyLimit)}以内` : null].filter(Boolean).join("・") : "";
   const goalText = home.goal
     ? [home.goal.dailyLimit !== null ? `1日 ${formatYen(home.goal.dailyLimit)}以内` : null, home.goal.weeklyLimit !== null ? `1週間 ${formatYen(home.goal.weeklyLimit)}以内` : null].filter(Boolean).join("・")
     : null;
@@ -184,6 +185,7 @@ export function PointsHome() {
             <span className="text-right">
               {home.partner.todayCleared ? "今日はクリア済み ✓" : "今日はこれから"}
               <br /><span className="text-xs text-muted">連続 {home.partner.streak} 日・{pt(home.partner.points)}</span>
+              <br /><span className="text-xs text-muted">今週の目標：{limitText(home.partner.goal) || "まだ決まっていません"}</span>
             </span>
           </div>
         </Card>

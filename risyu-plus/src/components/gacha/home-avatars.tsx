@@ -31,6 +31,15 @@ export function Stage({ me, partner, tier, scale, sad = false, onStrokes }: { me
   const [cueP, setCueP] = useState<Cue>();
   const a = useActor({ tier, screen: "home", startX: 0.72, startFace: -1, roam, cue: cueMe, onStrokes, sad });
   const b = useActor({ tier, screen: "home", startX: 0.28, startFace: 1, roam, cue: cueP });
+  // 立ち止まっているときは、お互いに向かい合う（右にいる人は左向き、左にいる人は右向き）
+  const { action: aAct, x: aX, face: aFace, setFace: setAFace } = a;
+  const { action: bAct, x: bX, face: bFace, setFace: setBFace } = b;
+  useEffect(() => {
+    if (!partner || aAct === "walk" || bAct === "walk") return;
+    const aWant = aX >= bX ? -1 : 1, bWant = -aWant as 1 | -1;
+    if (aFace !== aWant) setAFace(aWant);
+    if (bFace !== bWant) setBFace(bWant);
+  }, [partner, aAct, bAct, aX, bX, aFace, bFace, setAFace, setBFace]);
   // 二人のやりとり：手を振る・見つめあう・寄りそう（その場）。段階が高いと、近づく・追いかける・いっしょに遊ぶ
   useEffect(() => {
     if (tier < 2 || !partner) return;

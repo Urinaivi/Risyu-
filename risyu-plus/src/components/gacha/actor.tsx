@@ -116,7 +116,7 @@ export function useActor(o: { tier: number; screen: Screen; startX: number; star
     onPointerUp: () => { dragging.current = false; clearTimeout(flushT.current); flush(); },
     onPointerCancel: () => { dragging.current = false; clearTimeout(flushT.current); flush(); },
   };
-  return { action, x, face, walkMs, fx, bind, perform, expr };
+  return { action, x, face, setFace, walkMs, fx, bind, perform, expr };
 }
 
 /** キャンバスの下端から、足の裏までのドット数（ベースボディは y=116 で終わる） */

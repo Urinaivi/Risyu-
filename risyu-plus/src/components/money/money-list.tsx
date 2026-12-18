@@ -13,6 +13,7 @@ const VIEWS = [["open", "未精算"], ["settled", "精算済み"], ["deleted", "
 
 export function MoneyList() {
   const [view, setView] = useState<(typeof VIEWS)[number][0]>("open");
+  const [who, setWho] = useState<"me" | "partner">("me");
   const [data, setData] = useState<ListResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -26,6 +27,7 @@ export function MoneyList() {
   }, [view]);
 
   const s = data?.summary;
+  const shown = data ? data.debts.filter((d) => (who === "me") === (d.debtorId === data.me.id)) : [];
   const partner = s?.partnerName ?? "相手";
 
   return (
@@ -57,19 +59,27 @@ export function MoneyList() {
       )}
       {s?.partnerExists === false && <p className="rounded-xl bg-accent-soft px-3 py-2 text-sm">相手がまだ登録されていないため、記録を追加できません。</p>}
 
-      <div role="tablist" className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-surface p-1 text-sm">
-        {VIEWS.map(([v, label]) => (
-          <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)}
-            className={`min-h-11 rounded-lg px-2 ${view === v ? "bg-accent-soft font-semibold" : ""}`}>{label}</button>
-        ))}
-      </div>
+      {data && (
+        <div role="tablist" aria-label="返す人" className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-surface p-1 text-sm">
+          {([["me", data.me.nickname], ["partner", partner]] as const).map(([v, label]) => (
+            <button key={v} role="tab" aria-selected={who === v} onClick={() => setWho(v)}
+              className={`min-h-11 rounded-lg px-2 ${who === v ? "bg-accent-soft font-semibold" : ""}`}>{label}</button>
+          ))}
+        </div>
+      )}
+      <label className="flex items-center gap-2 text-sm">
+        <span className="shrink-0 text-muted">表示</span>
+        <select value={view} onChange={(e) => setView(e.target.value as typeof view)} className="min-h-11 w-full rounded-2xl border border-border bg-field px-3 text-base">
+          {VIEWS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+        </select>
+      </label>
 
       {error && data && <p role="alert" className="text-sm text-danger">{error}</p>}
-      {!data ? null : data.debts.length === 0 ? (
+      {!data ? null : shown.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted">{view === "open" ? "未精算の記録はありません" : view === "settled" ? "精算済みの記録はありません" : "削除した記録はありません"}</p>
       ) : (
         <ul className="flex flex-col gap-2">
-          {data.debts.map((d) => (
+          {shown.map((d) => (
             <li key={d.id}>
               <Link href={`/money/${d.id}`} className="block rounded-2xl border border-border bg-surface p-4 shadow-sm">
                 <div className="mb-1 flex items-start justify-between gap-2">

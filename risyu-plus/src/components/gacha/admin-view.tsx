@@ -303,6 +303,36 @@ function Themes({ d, reload }: TabProps) {
   );
 }
 
+/** このテーマの、レアリティ別・カテゴリ別のパーツ数と割合 */
+function ThemeBreakdown({ list }: { list: Part[] }) {
+  const total = list.length;
+  const pct = (n: number) => (total === 0 ? 0 : Math.round((n / total) * 1000) / 10);
+  const rows = (items: { key: string; label: string; n: number }[]) => (
+    <ul className="flex flex-col gap-1">
+      {items.map((r) => (
+        <li key={r.key} className="grid grid-cols-[5.5rem_1fr_6rem] items-center gap-2 text-xs">
+          <span className="truncate font-bold">{r.label}</span>
+          <span className="h-2.5 overflow-hidden rounded-full bg-accent-soft"><span className="block h-full rounded-full bg-accent" style={{ width: `${pct(r.n)}%` }} /></span>
+          <span className="text-right tabular-nums">{r.n}個・{pct(r.n)}%</span>
+        </li>
+      ))}
+    </ul>
+  );
+  const byRarity = RARITIES.map((r) => ({ key: r, label: r, n: list.filter((p) => p.rarity === r).length }));
+  const byCat = DRESS_TABS.map((c) => ({ key: c, label: CATEGORY_LABEL[c], n: list.filter((p) => p.category === c).length })).filter((r) => r.n > 0);
+  return (
+    <details className="rounded-2xl border border-border bg-surface p-3" open>
+      <summary className="cursor-pointer text-sm font-bold">このテーマの内訳（全{total}個）</summary>
+      {total === 0 ? <p className="mt-2 text-xs text-muted">まだパーツがありません</p> : (
+        <div className="mt-2 flex flex-col gap-3">
+          <div><p className="mb-1 text-xs text-muted">レア度ごと</p>{rows(byRarity)}</div>
+          <div><p className="mb-1 text-xs text-muted">カテゴリごと</p>{rows(byCat)}</div>
+        </div>
+      )}
+    </details>
+  );
+}
+
 function Parts({ d, reload, starter = false }: TabProps & { starter?: boolean }) {
   const [themeSel, setTheme] = useState(d.themes[0]?.id ?? "");
   const theme = starter ? "starter" : themeSel;
@@ -322,6 +352,7 @@ function Parts({ d, reload, starter = false }: TabProps & { starter?: boolean })
       {!starter && (d.themes.length === 0 ? <p className="text-sm text-muted">先にテーマを作ってください</p> : <select className={inputClass} aria-label="テーマ" value={theme} onChange={(e) => setTheme(e.target.value)}>{d.themes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>)}
       {(starter || d.themes.length > 0) && <Button onClick={() => setEdit({ category: starter ? "eyes" : "acc", rarity: "N", inPool: !starter, placement: null })}>＋ {starter ? "初期パーツ" : "パーツ"}を追加</Button>}
       <ErrorText message={err} />
+      {!starter && theme && <ThemeBreakdown list={list} />}
       {!starter && <p className="text-xs text-muted">SECRETは、テーマごとに専用のパーツとして、レアリティ「SECRET」で登録します。</p>}
       <ul className="flex flex-col gap-2">
         {list.map((p) => (

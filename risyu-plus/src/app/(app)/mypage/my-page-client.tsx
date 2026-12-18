@@ -32,7 +32,7 @@ export function MyPageClient({ nickname, role }: { nickname: string; role: "admi
       <section className="flex flex-col items-center gap-2 rounded-3xl border border-border bg-surface px-5 py-6 shadow-sm">
         <Avatar person={me} size="lg" />
         <h1 className="text-xl font-bold">{me?.nickname ?? nickname}</h1>
-        <p className="rounded-full bg-accent-soft px-3 py-0.5 text-xs font-semibold text-primary">{role === "admin" ? "管理者" : "メンバー"}</p>
+        <p className="rounded-full bg-accent-soft px-3 py-0.5 text-xs font-semibold text-primary">{role === "admin" ? "管理者" : "ポイカツ管理者"}</p>
       </section>
 
       <MenuItem title="プロフィール" description="アイコンとニックネーム" icon="🧸"><ProfileForm role={role} fallbackNickname={nickname} /></MenuItem>
@@ -135,7 +135,7 @@ function ProfileForm({ role, fallbackNickname }: { role: "admin" | "member"; fal
         <Field label="ニックネーム（20文字まで）">
           <input className={inputClass} value={nick} maxLength={20} required onChange={(e) => setNick(e.target.value)} />
         </Field>
-        <p className="mb-3 text-xs text-muted">{role === "admin" ? "管理者" : "メンバー"}</p>
+        <p className="mb-3 text-xs text-muted">{role === "admin" ? "管理者" : "ポイカツ管理者"}</p>
         <Button type="submit" busy={busy} disabled={!profile || nick.trim() === profile.nickname}>ニックネームを変更</Button>
       </form>
     </>

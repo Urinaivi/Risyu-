@@ -120,7 +120,7 @@ export type DayState = "cleared" | "missed" | "today" | "future";
 export type PointsHome = {
   today: string; weekStart: string; goal: Goal | null; todayCleared: boolean; streak: number; points: number;
   nextAward: number; week: { date: string; state: DayState; cleared: boolean }[];
-  partner: { id: string; nickname: string; streak: number; todayCleared: boolean; hasGoal: boolean; points: number } | null;
+  partner: { id: string; nickname: string; streak: number; todayCleared: boolean; hasGoal: boolean; goal: Goal | null; points: number } | null;
   isAdmin: boolean;
 };
 
@@ -148,7 +148,7 @@ export async function getHome(user: AuthUser, now = new Date()): Promise<PointsH
   let partner: PointsHome["partner"] = null;
   if (others[0]) {
     const [s, g] = await Promise.all([summary(others[0].id, today), goalOf(others[0].id, weekStart)]);
-    partner = { id: others[0].id, nickname: others[0].nickname, streak: s.streak, todayCleared: s.set.has(today), hasGoal: g !== null, points: s.points };
+    partner = { id: others[0].id, nickname: others[0].nickname, streak: s.streak, todayCleared: s.set.has(today), hasGoal: g !== null, goal: g, points: s.points };
   }
   const todayCleared = mine.set.has(today);
   return {
