@@ -1,11 +1,11 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { callApi } from "@/lib/api-client";
-import { CANVAS_W, type Layer } from "@/lib/gacha/avatar";
+import { type Layer } from "@/lib/gacha/avatar";
 import { LoginBonus } from "./login-bonus";
-import { Actor, FOOT_GAP, useActor, type Cue } from "./actor";
+import { Actor, BODY_W, FOOT_GAP, useActor, type Cue } from "./actor";
 import { QuestsCard, type QuestItem } from "./quests-card";
 import { RescueBanner, useAvatars, useRescue, type AvatarInfo } from "./avatar-data";
 import { canRoam, nextDelayMs } from "@/lib/gacha/behavior";
@@ -25,13 +25,28 @@ export function TicketPill({ n }: { n: number }) {
 
 /** 二人の舞台：自分のアバターは自分の動きの段階で、相手のアバターは「見ている人の段階」で動く（相手の連続日数は、動きから分からない） */
 type Face = { layers: Layer[]; faces?: AvatarInfo["faces"] };
-export function Stage({ me, partner, tier, scale, sad = false, onStrokes }: { me: Face; partner: Face | null; tier: number; scale: number; sad?: boolean; onStrokes: (n: number) => void }) {
+export function Stage({ me, partner, tier, scale: wantScale, sad = false, onStrokes }: { me: Face; partner: Face | null; tier: number; scale: number; sad?: boolean; onStrokes: (n: number) => void }) {
   const roam = canRoam(tier);
+  // 舞台のはばに合わせて、二人が重ならない大きさにする（スマホでは少し小さくなる）
+  const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(318);
+  useEffect(() => {
+    const el = box.current; if (!el) return;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    ro.observe(el); setWidth(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+  const GAP = 16;
+  const scale = partner ? Math.min(wantScale, Math.max(0.8, (width - GAP * 2) / (2 * BODY_W))) : wantScale;
+  const bw = BODY_W * scale;
+  const minSep = Math.min(0.95, (bw + GAP) / Math.max(1, width - bw));   // 二人の間に必ず空ける距離（0〜1）
   const [cueMe, setCueMe] = useState<Cue>();
   const [cueP, setCueP] = useState<Cue>();
-  const a = useActor({ tier, screen: "home", startX: 0.72, startFace: -1, roam, cue: cueMe, onStrokes, sad });
-  const b = useActor({ tier, screen: "home", startX: 0.28, startFace: 1, roam, cue: cueP });
+  const a = useActor({ tier, screen: "home", startX: 0.9, startFace: -1, roam, cue: cueMe, onStrokes, sad, bound: () => [partner ? Math.min(1, b.xNow() + minSep) : 0, 1] });
+  const b = useActor({ tier, screen: "home", startX: 0.1, startFace: 1, roam, cue: cueP, bound: () => [0, Math.max(0, a.xNow() - minSep)] });
   // 立ち止まっているときは、お互いに向かい合う（右にいる人は左向き、左にいる人は右向き）
+  const minSepRef = useRef(minSep);
+  useEffect(() => { minSepRef.current = minSep; });
   const { action: aAct, x: aX, face: aFace, setFace: setAFace } = a;
   const { action: bAct, x: bX, face: bFace, setFace: setBFace } = b;
   useEffect(() => {
@@ -54,7 +69,7 @@ export function Stage({ me, partner, tier, scale, sad = false, onStrokes }: { me
           if (k === "wave") { setCueMe({ n, action: "wave" }); setCueP({ n, action: "wave" }); }
           else if (k === "gaze") { setCueMe({ n, action: "look" }); setCueP({ n, action: "look" }); }
           else if (k === "snuggle") { setCueMe({ n, action: "sparkle" }); setCueP({ n, action: "sparkle" }); }
-          else if (k === "near") { setCueMe({ n, action: "walk", x: 0.6 }); setCueP({ n, action: "walk", x: 0.4 }); }
+          else if (k === "near") { setCueMe({ n, action: "walk", x: 0.5 + minSepRef.current / 2 }); setCueP({ n, action: "walk", x: 0.5 - minSepRef.current / 2 }); }
           else if (k === "chase") { setCueP({ n, action: "walk", x: 0.9 }); setTimeout(() => setCueMe({ n: n + 1000, action: "walk", x: 0.9 }), 1500); }
           else { setCueMe({ n, action: "dance" }); setCueP({ n, action: "dance" }); }
         }
@@ -69,14 +84,14 @@ export function Stage({ me, partner, tier, scale, sad = false, onStrokes }: { me
     <div className="relative overflow-hidden rounded-[1.75rem] border-[3px] border-accent bg-gradient-to-b from-surface via-accent-soft/40 to-accent-soft shadow-[0_4px_0_var(--accent)]">
       <div className="relative mx-auto w-full" style={{ height: FLOOR + 130 * scale }}>
         <span aria-hidden className="pointer-events-none absolute inset-x-[-10%] bottom-0 h-16 rounded-[50%] bg-surface/70" />
-        <div className="absolute inset-x-3 top-0"
+        <div ref={box} className="absolute inset-x-3 top-0"
           style={{ bottom: FLOOR - FOOT_GAP * scale }}
           onClick={(e) => {
             // 何もない所をタップすると、自分のアバターがそこへ歩く（歩ける段階のときだけ）
             if (e.target !== e.currentTarget || !roam) return;
-            const r = e.currentTarget.getBoundingClientRect(); const W = CANVAS_W * scale;
-            if (r.width <= W) return;
-            a.perform("walk", (e.clientX - r.left - W / 2) / (r.width - W));
+            const r = e.currentTarget.getBoundingClientRect();
+            if (r.width <= bw) return;
+            a.perform("walk", (e.clientX - r.left - bw / 2) / (r.width - bw));
           }}>
           <Actor layers={me.layers} faces={me.faces} scale={scale} label="あなたのアバター" actor={a} tier={tier} />
           {partner && <Actor layers={partner.layers} faces={partner.faces} scale={scale} label="相手のアバター" actor={b} tier={tier} />}
@@ -127,10 +142,6 @@ export function GachaHomeCard() {
       <LoginBonus onDone={load} />
       {data && home && me && (
         <section aria-label="ガチャ" className="flex flex-col gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <img src="/gacha/ui/logo-wide.png" alt="Risyu+ ガチャ" className="h-14 w-auto object-contain" />
-            <TicketPill n={home.tickets} />
-          </div>
           <RescueBanner rescue={r.rescue} restored={r.restored} />
           <Stage me={me} partner={partner ?? null} sad={!!r.rescue} tier={tier} scale={1.5} onStrokes={r.stroke} />
           <div className="flex justify-around text-center">

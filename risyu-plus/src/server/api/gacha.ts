@@ -173,7 +173,7 @@ export const gachaExchangeActionHandler = (action: "accept" | "decline" | "cance
 });
 export const gachaSellHandler = api(async (req) => {
   const s = await requireSession(req, { write: true });
-  const b = await readJson(req, z.object({ items: Lines, dryRun: z.boolean().optional(), requestId: z.string().uuid().optional() }));
+  const b = await readJson(req, z.object({ items: z.array(z.object({ partId: z.string().min(1).max(60), qty: z.number().int().min(1).max(99) })).min(1).max(60), dryRun: z.boolean().optional(), requestId: z.string().uuid().optional() }));
   return json(await tr.sellItems(s.user.id, b.items, { dryRun: b.dryRun, batchId: b.requestId }));
 });
 export const gachaSalesHandler = api(async (req) => {

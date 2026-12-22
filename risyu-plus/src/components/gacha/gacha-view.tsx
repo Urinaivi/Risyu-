@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button, Card, ErrorText, Modal } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
 import { LoginBonus } from "./login-bonus";
+import { TicketPill } from "./home-avatars";
 import { PartImg, RARITY_STYLE, jstDateTime, remaining, useGachaHome, type Hist } from "./gacha-shared";
 
 /** ガチャ一覧画面：チケット・イベントのプレゼント・テーマの一覧。テーマを選ぶと詳細画面へ */
@@ -20,29 +21,21 @@ export function GachaView() {
   }
 
   // 最初に、今日のログインボーナスを受け取ってから、画面の中身を読み込む
-  if (!data) return <div className="flex flex-col gap-4"><LoginBonus onDone={load} />{error ? <ErrorText message={error} /> : <p className="py-10 text-center text-sm text-muted">読み込み中…</p>}</div>;
+  if (!data) return <div className="flex flex-col gap-4"><h1 className="text-xl font-bold text-primary">ガチャ</h1><LoginBonus onDone={load} />{error ? <ErrorText message={error} /> : <p className="py-10 text-center text-sm text-muted">読み込み中…</p>}</div>;
   const themes = data.themes.filter((t) => t.kind === tab && (showEnded ? t.ended : !t.ended));
 
   return (
     <div className="flex flex-col gap-4">
       <LoginBonus onDone={load} />
       <ErrorText message={error} />
-      <Card>
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <img src="/gacha/ui/ticket.png" alt="" width={48} height={26} className="h-[26px] w-12 object-contain" />
-            <div>
-              <p className="text-xs text-muted">ガチャチケット</p>
-              <p className="text-2xl font-bold text-primary">{data.tickets.toLocaleString("ja-JP")}</p>
-            </div>
-          </div>
-          {data.streak > 0 && <p className="rounded-full bg-accent-soft px-3 py-1 text-sm font-bold">🔥 {data.streak}日連続</p>}
+      <div className="flex items-center gap-3">
+        <h1 className="shrink-0 text-xl font-bold text-primary">ガチャ</h1>
+        <div className="min-w-0 flex-1" aria-label={`SSR確定まであと${data.pityLimit - data.pity}回`}>
+          <p className="truncate text-[10px] leading-tight text-muted">SSR確定まで あと{data.pityLimit - data.pity}回</p>
+          <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-accent-soft"><div className="h-full rounded-full bg-accent" style={{ width: `${data.pity}%` }} /></div>
         </div>
-        <div className="mt-3">
-          <div className="flex justify-between text-xs text-muted"><span>SSR確定まで</span><span>あと{data.pityLimit - data.pity}回</span></div>
-          <div className="mt-1 h-2 overflow-hidden rounded-full bg-accent-soft"><div className="h-full rounded-full bg-accent" style={{ width: `${data.pity}%` }} /></div>
-        </div>
-      </Card>
+        <TicketPill n={data.tickets} />
+      </div>
 
       <Link href="/gacha" className="text-sm text-accent-strong underline">← ガチャのトップへ</Link>
       {data.events.map((e) => (

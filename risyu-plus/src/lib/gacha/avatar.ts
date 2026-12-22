@@ -21,7 +21,7 @@ export const BODY_IMAGE = "/gacha/base_body.png";
 
 export type Placement = { x: number; y: number; w: number; h: number; rot: number };
 export type PartLite = { id: string; category: Category; imagePath: string | null; placement?: Placement | null; name?: string; solo?: boolean };
-export type Layer = { src: string; x: number; y: number; w: number; h: number; rot: number; fit: boolean };
+export type Layer = { src: string; x: number; y: number; w: number; h: number; rot: number; fit: boolean; cat?: Category };
 
 /** 前後の重なり（小さいほど奥）と、同じグループ内を「着けた順」で決めるかどうか */
 export const BAND: Record<Category, { band: number; byEquipOrder: boolean }> = {
@@ -102,7 +102,7 @@ export function layerList(eq: Equipment, get: (id: string) => PartLite | undefin
     const p = get(id);
     if (!p?.imagePath) return;
     const b = BAND[p.category];
-    entries.push({ band: b.band, tie: b.byEquipOrder ? i : 0, layer: { src: p.imagePath, ...(p.placement ?? full), fit: !p.placement } });
+    entries.push({ band: b.band, tie: b.byEquipOrder ? i : 0, layer: { src: p.imagePath, ...(p.placement ?? full), fit: !p.placement, cat: p.category } });
   });
   return entries.sort((a, b) => a.band - b.band || a.tie - b.tie).map((e) => e.layer);
 }

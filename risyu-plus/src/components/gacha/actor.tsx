@@ -16,8 +16,10 @@ const reduced = (): boolean => typeof window !== "undefined" && window.matchMedi
  *  - アプリが開いていて、見えているあいだだけ動く（隠れたらタイマーを止める。戻っても溜まった分をまとめては動かない）
  *  - 次の行動までは 30秒〜3分のランダム。睡眠は夜（日本時間 22時〜7時）だけ
  *  - 横に動けるのは、動きの段階が高いときだけ（roam=true）。動いても、画面の外には出ない（0〜1 の範囲に収める） */
-export function useActor(o: { tier: number; screen: Screen; startX: number; startFace?: 1 | -1; roam: boolean; cue?: Cue; onStrokes?: (n: number) => void; sad?: boolean }) {
+export function useActor(o: { tier: number; screen: Screen; startX: number; startFace?: 1 | -1; roam: boolean; cue?: Cue; onStrokes?: (n: number) => void; sad?: boolean; bound?: () => [number, number] }) {
   const { tier, screen, roam, cue, onStrokes, sad } = o;
+  const boundRef = useRef(o.bound);
+  useEffect(() => { boundRef.current = o.bound; });
   const [action, setAction] = useState<Action | null>(null);
   const [x, setX] = useState(o.startX);
   const [face, setFace] = useState<1 | -1>(o.startFace ?? -1);   // 1=右向き（絵は左向きなので反転して表示）／-1=左向き
@@ -51,7 +53,8 @@ export function useActor(o: { tier: number; screen: Screen; startX: number; star
     clearTimeout(timers.current.end);
     if (a === "walk") {
       if (!roam || reduced()) return;
-      const to = Math.min(1, Math.max(0, target ?? Math.random()));
+      let to = Math.min(1, Math.max(0, target ?? Math.random()));
+      if (boundRef.current) { const [lo, hi] = boundRef.current(); to = Math.min(hi, Math.max(lo, to)); }   // 相手に近づきすぎない範囲に収める
       const dist = Math.abs(to - xRef.current);
       const ms = Math.round(dist * 9000) + 300;   // ゆっくり歩く
       setFace(to >= xRef.current ? 1 : -1);
@@ -116,8 +119,11 @@ export function useActor(o: { tier: number; screen: Screen; startX: number; star
     onPointerUp: () => { dragging.current = false; clearTimeout(flushT.current); flush(); },
     onPointerCancel: () => { dragging.current = false; clearTimeout(flushT.current); flush(); },
   };
-  return { action, x, face, setFace, walkMs, fx, bind, perform, expr };
+  return { action, x, xNow: () => xRef.current, face, setFace, walkMs, fx, bind, perform, expr };
 }
+
+/** アバターの体（髪をふくむ）の横はば。左右の端では、絵の余白が舞台の外にはみ出してよい */
+export const BODY_W = 84;
 
 /** キャンバスの下端から、足の裏までのドット数（ベースボディは y=116 で終わる） */
 export const FOOT_GAP = CANVAS_H - 116;
@@ -126,13 +132,13 @@ export function Actor({ layers, faces, scale, label, actor, tier, shift = 0 }: {
   layers: Layer[]; faces?: Partial<Record<ExprKey, Layer[]>>; scale: number; label: string; actor: ReturnType<typeof useActor>; tier: number; shift?: number;
 }) {
   const { action, x, face, walkMs, fx, bind } = actor;
-  const W = CANVAS_W * scale;
+  const W = CANVAS_W * scale, bw = BODY_W * scale;
   const cls = action ? `av-${action}` : tier >= 1 ? "av-idle" : "";
   return (
     <div className="pointer-events-auto absolute bottom-0 touch-pan-y select-none" {...bind}
       style={{
         width: W, height: CANVAS_H * scale, cursor: "pointer",
-        left: `calc((100% - ${W}px) * ${x})`,
+        left: `calc((100% - ${bw}px) * ${x} - ${(W - bw) / 2}px)`,
         transition: walkMs ? `left ${walkMs}ms linear` : "transform .6s ease",
         transform: shift ? `translateX(${shift}%)` : undefined,
       }}>

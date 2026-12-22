@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { Button, ConfirmButton, ErrorText, Modal, inputClass } from "@/components/ui";
+import { Button, ErrorText, Modal, inputClass } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
 import {
   CATEGORY_LABEL, DRESS_TABS, equippedIds, isEquipped, layerList, toggleItem, type Equipment, type PartLite,
@@ -152,6 +152,7 @@ function Inner() {
         <Button variant="ghost" disabled={undo.length === 0} onClick={() => { setEq(undo[undo.length - 1]); setUndo(undo.slice(0, -1)); }}>戻す</Button>
         <Button variant="ghost" onClick={() => apply({ items: [] })}>全部はずす</Button>
       </div>
+      <Button variant="ghost" disabled={!dirty} onClick={() => { setUndo((u) => [...u.slice(-49), eq]); setEq(data.equipment); setMsg(null); }}>保存した着せ替えに戻す</Button>
       {unowned.length > 0 && <p role="status" className="rounded-2xl bg-accent-soft p-2 text-center text-sm">試着中のパーツは持っていないので、保存できません。外すか、ガチャで集めてね</p>}
       <ErrorText message={err} />
       {msg && <p role="status" className="text-center text-sm text-accent-strong">{msg}</p>}
@@ -186,9 +187,10 @@ function Inner() {
           {data.outfits.map((o, i) => (
             <li key={o.id} className="flex items-center gap-1 rounded-2xl border border-border p-2">
               <button type="button" className="min-h-11 min-w-0 flex-1 truncate text-left text-sm font-bold" onClick={() => { if (window.confirm(`「${o.name}」を呼び出しますか？（いまの着こなしは保存されません）`)) wear(o); }}>{o.name}</button>
-              <button type="button" aria-label="上へ" disabled={i === 0} onClick={() => move(i, -1)} className="min-h-11 min-w-9">▲</button>
-              <button type="button" aria-label="下へ" disabled={i === data.outfits.length - 1} onClick={() => move(i, 1)} className="min-h-11 min-w-9">▼</button>
-              <ConfirmButton label="削除" message={`「${o.name}」を削除しますか？`} confirmLabel="削除する" onConfirm={async () => { const r = await callApi("DELETE", `/api/gacha/outfits/${o.id}`); if (r.ok) void reload(); else setErr(r.message); }} />
+              <button type="button" aria-label="上へ" disabled={i === 0} onClick={() => move(i, -1)} className="min-h-11 min-w-8 shrink-0">▲</button>
+              <button type="button" aria-label="下へ" disabled={i === data.outfits.length - 1} onClick={() => move(i, 1)} className="min-h-11 min-w-8 shrink-0">▼</button>
+              <button type="button" aria-label={`「${o.name}」を削除`} className="min-h-9 shrink-0 rounded-full border border-border px-2.5 text-xs font-bold text-danger"
+                onClick={async () => { if (!window.confirm(`「${o.name}」を削除しますか？`)) return; const r = await callApi("DELETE", `/api/gacha/outfits/${o.id}`); if (r.ok) void reload(); else setErr(r.message); }}>削除</button>
             </li>
           ))}
         </ul>

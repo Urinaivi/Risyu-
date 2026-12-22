@@ -39,7 +39,7 @@ export type SaleResult = { dryRun: boolean; lines: SaleLine[]; total: number; ba
  *  装備中の1個と、交換中で押さえられている分は売れない。dryRun なら確認用の計算だけをして、何も変えない */
 export async function sellItems(userId: string, input: Line[], opts: { dryRun?: boolean; batchId?: string } = {}): Promise<SaleResult> {
   await ensureStarter();
-  const lines = cleanLines(input);
+  const lines = cleanLines(input, 60);
   const batchId = opts.batchId ?? randomUUID();
   if (!UUID.test(batchId)) throw new ApiError("bad_request", "リクエストIDが正しくありません");
   const parts = await allParts();

@@ -26,6 +26,10 @@ export function DexView() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [sales, setSales] = useState<SaleRow[] | null>(null);
+  const [bulk, setBulk] = useState(false);
+  const [keepOne, setKeepOne] = useState(true);
+  const [marked, setMarked] = useState<Set<string>>(new Set());
+  const [bulkPre, setBulkPre] = useState<Preview | null>(null);
   const [rid, setRid] = useState(() => crypto.randomUUID());
   const load = useCallback(() => { callApi<Dex>("GET", "/api/gacha/dex").then((r) => { if (r.ok) setD(r.data); else setErr(r.message); }); }, []);
   useEffect(() => { load(); }, [load]);
@@ -44,6 +48,24 @@ export function DexView() {
     setBusy(false);
     if (!r.ok) { setMsg(r.message); setPre(null); return; }
     setRid(crypto.randomUUID()); setSales(null); close(); load();
+  }
+  const qtyOf = (p: Part) => Math.max(0, p.free - (keepOne ? 1 : 0));
+  const bulkLines = () => (d?.parts ?? []).filter((p) => marked.has(p.id) && qtyOf(p) > 0).map((p) => ({ partId: p.id, qty: qtyOf(p) }));
+  async function bulkPreview() {
+    const items = bulkLines();
+    if (items.length === 0) { setMsg("売るアイテムを選んでください"); return; }
+    setBusy(true); setMsg(null);
+    const r = await callApi<Preview>("POST", "/api/gacha/sell", { items, dryRun: true });
+    setBusy(false);
+    if (r.ok) setBulkPre(r.data); else setMsg(r.message);
+  }
+  async function bulkSell() {
+    const items = bulkLines();
+    setBusy(true); setMsg(null);
+    const r = await callApi<{ total: number }>("POST", "/api/gacha/sell", { items, requestId: rid });
+    setBusy(false);
+    if (!r.ok) { setMsg(r.message); setBulkPre(null); return; }
+    setRid(crypto.randomUUID()); setSales(null); setBulkPre(null); setMarked(new Set()); setBulk(false); load();
   }
   async function showSales() { const r = await callApi<{ sales: SaleRow[] }>("GET", "/api/gacha/sales"); if (r.ok) setSales(r.data.sales); }
   const list = useMemo(() => {
@@ -73,17 +95,39 @@ export function DexView() {
         <select className={inputClass} aria-label="並び替え" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}><option value="rarity">レア順</option><option value="owned">入手順</option><option value="name">名前順</option></select>
       </div>
       <p className="text-sm">{list.filter((p) => p.count > 0).length} / {list.length} 入手済み</p>
+      <div className="flex flex-col gap-2 rounded-2xl border border-border bg-surface p-2">
+        <div className="flex items-center justify-between gap-2">
+          <Button type="button" variant={bulk ? "primary" : "ghost"} onClick={() => { setBulk(!bulk); setMarked(new Set()); setMsg(null); }}>{bulk ? "まとめ売りをやめる" : "まとめて売る"}</Button>
+        </div>
+        {bulk && (
+          <>
+            <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={keepOne} onChange={(e) => { setKeepOne(e.target.checked); setMarked(new Set()); }} />1個ずつ残す（ダブった分だけ売る）</label>
+            <p className="text-xs text-muted">売りたいアイテムをタップして選びます。装備中・交換中の分は売れません。</p>
+            <div className="grid grid-cols-2 gap-2">
+              <Button type="button" variant="ghost" onClick={() => setMarked(new Set(list.filter((p) => qtyOf(p) > 0).map((p) => p.id)))}>表示中を全部選ぶ</Button>
+              <Button type="button" variant="ghost" onClick={() => setMarked(new Set())}>選択をはずす</Button>
+            </div>
+            <ErrorText message={msg} />
+            <Button type="button" busy={busy} disabled={marked.size === 0} onClick={bulkPreview}>
+              {marked.size}種類・＋{(d.parts.filter((p) => marked.has(p.id)).reduce((a, p) => a + p.price * qtyOf(p), 0)).toLocaleString("ja-JP")}チケット　内容を確認
+            </Button>
+          </>
+        )}
+      </div>
       {list.length === 0 && <p className="py-6 text-center text-sm text-muted">条件に合うパーツがありません</p>}
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
         {list.map((p) => (
-          <button key={p.id} type="button" onClick={() => { setSel(p); setQty(1); setPre(null); setMsg(null); }}
+          <button key={p.id} type="button" onClick={() => {
+            if (bulk) { if (qtyOf(p) <= 0) { setMsg(p.count === 0 ? "持っていないアイテムは売れません" : keepOne ? "売れるのは、2個目以降の分だけです（下のチェックを外すと、1個目も売れます）" : "いま売れる分がありません"); return; } setMsg(null); setMarked((m) => { const n = new Set(m); if (n.has(p.id)) n.delete(p.id); else n.add(p.id); return n; }); return; }
+            setSel(p); setQty(1); setPre(null); setMsg(null); }}
             aria-label={p.count > 0 ? `${p.name}の操作を選ぶ` : `${p.name}（未入手）を試着する`}
-            className="flex flex-col items-center rounded-2xl border-2 border-border bg-surface p-1">
+            className={`flex flex-col items-center rounded-2xl border-2 bg-surface p-1 ${bulk && marked.has(p.id) ? "border-accent ring-2 ring-accent" : "border-border"} ${bulk && qtyOf(p) <= 0 ? "opacity-40" : ""}`}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             {p.imagePath && <img src={p.imagePath} alt="" style={{ imageRendering: "pixelated", objectFit: "contain", width: 56, height: 56, ...(p.count > 0 ? {} : { filter: "brightness(0) opacity(.15)" }) }} />}
             <span className={`text-[10px] font-bold ${p.count > 0 ? RC[p.rarity] : "text-muted"}`}>{p.count > 0 ? p.rarity : "？？？"}</span>
             <span className="w-full truncate text-center text-[10px]">{p.count > 0 ? p.name : "未入手"}</span>
             {p.count > 1 && <span className="text-[10px] text-muted">×{p.count}</span>}
+            {bulk && marked.has(p.id) && <span className="text-[10px] font-bold text-accent-strong">売る ×{qtyOf(p)}</span>}
           </button>
         ))}
       </div>
@@ -94,6 +138,20 @@ export function DexView() {
           )
         )}
       </div>
+      <Modal open={bulkPre !== null} onClose={() => { if (!busy) setBulkPre(null); }} title="まとめて売却の確認">
+        {bulkPre && (
+          <div className="flex flex-col gap-2 text-sm">
+            <ul className="max-h-60 overflow-y-auto">{bulkPre.lines.map((l) => <li key={l.name}>「{l.name}」 ×{l.qty}（1個 {l.unit}チケット）</li>)}</ul>
+            <p className="text-lg font-bold">🎟️ ＋{bulkPre.total.toLocaleString("ja-JP")} チケット</p>
+            <p className="text-xs text-muted">売ったアイテムは、元に戻せません。</p>
+            <ErrorText message={msg} />
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="ghost" disabled={busy} onClick={() => setBulkPre(null)}>やめる</Button>
+              <Button busy={busy} onClick={bulkSell}>売却する</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
       <Modal open={sel !== null} onClose={close} title={sel ? (sel.count > 0 ? sel.name : "試着") : ""}>
         {sel && (
           <div className="flex flex-col gap-3">
@@ -121,7 +179,7 @@ export function DexView() {
               </div>
             ) : (
               <>
-                <Link href={`/gacha/dress?try=${sel.id}`} className="block"><Button type="button" variant="ghost">{sel.count > 0 ? "着せ替え" : "試着する"}</Button></Link>
+                {sel.count === 0 && <Link href={`/gacha/dress?try=${sel.id}`} className="block"><Button type="button" variant="ghost">試着する</Button></Link>}
                 {sel.count > 0 && (
                   <>
                     <div className="rounded-2xl border border-border p-3">
@@ -136,9 +194,6 @@ export function DexView() {
                       ) : <p className="text-xs text-muted">いま売れる分がありません（装備中・交換中の分は売れません）</p>}
                       {sel.free > 0 && <div className="mt-2"><Button type="button" busy={busy} onClick={preview}>売却の内容を確認</Button></div>}
                     </div>
-                    {sel.free > 0
-                      ? <Link href={`/gacha/exchange?give=${sel.id}`} className="block"><Button type="button" variant="ghost">交換</Button></Link>
-                      : <p className="text-center text-xs text-muted">交換に出せる分がありません</p>}
                   </>
                 )}
               </>

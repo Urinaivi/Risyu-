@@ -38,25 +38,61 @@ async function shrinkJpeg(file: File): Promise<string> {
 }
 
 type Size = { w: number; h: number };
-/** 大きい絵は、ベースボディ（143×146）のドット数に合わせて縮小する（PNGのみ。GIFはそのまま送る） */
-async function fitToBody(f: File): Promise<{ data: string; mime: "image/png" | "image/gif"; size: Size }> {
+/** 絵の「1ドットの大きさ」を調べる。同じ色が横にも縦にも並ぶ長さの、最大公約数（ぴったり整った絵だけ見つかる。見つからなければ1） */
+function detectDot(img: ImageData): number {
+  const { width: w, height: h, data } = img;
+  const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+  const same = (i: number, j: number) => data[i] === data[j] && data[i + 1] === data[j + 1] && data[i + 2] === data[j + 2] && data[i + 3] === data[j + 3];
+  let g = 0;
+  for (let y = 0; y < h && g !== 1; y++) {
+    let run = 1;
+    for (let x = 1; x <= w; x++) {
+      if (x < w && same((y * w + x) * 4, (y * w + x - 1) * 4)) { run++; continue; }
+      g = gcd(g, run); run = 1;
+      if (g === 1) break;
+    }
+  }
+  for (let x = 0; x < w && g !== 1; x++) {
+    let run = 1;
+    for (let y = 1; y <= h; y++) {
+      if (y < h && same((y * w + x) * 4, ((y - 1) * w + x) * 4)) { run++; continue; }
+      g = gcd(g, run); run = 1;
+      if (g === 1) break;
+    }
+  }
+  return g > 1 && w % g === 0 && h % g === 0 ? g : 1;
+}
+
+/** 絵のドットの細かさを、ベースボディ（1ドット＝1px）にそろえる（PNGのみ。GIFはそのまま送る）。
+ *  1ドットが何pxかを自動で見つけて、くっきり縮小する。見つからない絵は、大きすぎるときだけなめらかに縮小する */
+async function fitToBody(f: File): Promise<{ data: string; mime: "image/png" | "image/gif"; size: Size; dot: number }> {
   const url = URL.createObjectURL(f);
   try {
     const im = await new Promise<HTMLImageElement>((ok, ng) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ng; i.src = url; });
     const size = { w: im.naturalWidth, h: im.naturalHeight };
-    if (f.type === "image/gif") return { data: await readBase64(f), mime: "image/gif", size };
+    if (f.type === "image/gif") return { data: await readBase64(f), mime: "image/gif", size, dot: 1 };
+    const src = document.createElement("canvas"); src.width = size.w; src.height = size.h;
+    const sg = src.getContext("2d", { willReadFrequently: true })!; sg.drawImage(im, 0, 0);
+    const dot = size.w * size.h <= 16_000_000 ? detectDot(sg.getImageData(0, 0, size.w, size.h)) : 1;
+    if (dot > 1) {
+      const w = size.w / dot, h = size.h / dot;
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      const g = c.getContext("2d")!; g.imageSmoothingEnabled = false; g.drawImage(src, 0, 0, w, h);
+      return { data: c.toDataURL("image/png").split(",")[1], mime: "image/png", size: { w, h }, dot };
+    }
     const k = Math.min(1, CANVAS_W / size.w, CANVAS_H / size.h);
-    if (k >= 1) return { data: await readBase64(f), mime: "image/png", size };
+    if (k >= 1) return { data: await readBase64(f), mime: "image/png", size, dot: 1 };
     const w = Math.max(1, Math.round(size.w * k)), h = Math.max(1, Math.round(size.h * k));
     const c = document.createElement("canvas"); c.width = w; c.height = h;
     const g = c.getContext("2d")!; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high"; g.drawImage(im, 0, 0, w, h);
-    return { data: c.toDataURL("image/png").split(",")[1], mime: "image/png", size: { w, h } };
+    return { data: c.toDataURL("image/png").split(",")[1], mime: "image/png", size: { w, h }, dot: 1 };
   } finally { URL.revokeObjectURL(url); }
 }
 
 function ImageField({ kind, value, onChange }: { kind: "part" | "theme"; value: string | null; onChange: (p: string | null, size?: Size) => void }) {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
   async function pick(f: File | undefined) {
     if (!f) return;
     setErr(null); setBusy(true);
@@ -65,7 +101,7 @@ function ImageField({ kind, value, onChange }: { kind: "part" | "theme"; value: 
       let mime: "image/jpeg" | "image/png" | "image/gif" = "image/jpeg";
       let data: string;
       if (kind === "theme") data = await shrinkJpeg(f);
-      else { if (f.type !== "image/png" && f.type !== "image/gif") { setErr("PNGかGIFを選んでください"); setBusy(false); return; } const r = await fitToBody(f); data = r.data; mime = r.mime; size = r.size; }
+      else { if (f.type !== "image/png" && f.type !== "image/gif") { setErr("PNGかGIFを選んでください"); setBusy(false); return; } const r = await fitToBody(f); data = r.data; mime = r.mime; size = r.size; if (r.dot > 1) setNote(`絵のドットを自動で整えました（1ドット ${r.dot}px → 1px。${r.size.w}×${r.size.h}）`); else setNote(null); }
       const r = await callApi<{ path: string }>("POST", "/api/gacha/admin/images", { mime, kind, data });
       if (r.ok) onChange(r.data.path, size); else setErr(r.message);
     } catch { setErr("画像を読み込めませんでした"); }
@@ -80,7 +116,8 @@ function ImageField({ kind, value, onChange }: { kind: "part" | "theme"; value: 
         </label>
         {value && <button type="button" className="text-xs underline" onClick={() => onChange(null)}>外す</button>}
       </div>
-      {kind === "part" && <p className="text-xs text-muted">透過PNG／GIF（1.5MBまで）。大きい絵は、ベースボディの {CANVAS_W}×{CANVAS_H} ドットに合わせて自動で縮小します（GIFは縮小せず、大きさだけ調整）</p>}
+      {kind === "part" && <p className="text-xs text-muted">透過PNG／GIF（1.5MBまで）。絵のドットの細かさは、ベースボディ（1ドット＝1px）に自動でそろえます。大きい絵は、{CANVAS_W}×{CANVAS_H} に収まるように縮小します（GIFは縮小しません）</p>}
+      {note && <p role="status" className="text-xs font-bold text-accent-strong">{note}</p>}
       <ErrorText message={err} />
     </div>
   );
@@ -159,13 +196,13 @@ function PartStage({ edit, parts, defaultItems, onChange }: { edit: { id?: strin
         <>
           <p className="text-center text-xs font-bold">調整前（元の絵）</p>
           <div className="relative mx-auto w-full max-w-[200px] overflow-hidden rounded-2xl border border-border" style={{ aspectRatio: `${CANVAS_W} / ${CANVAS_H}`, background: "linear-gradient(var(--surface), var(--accent-soft))" }}>
-            <AvatarStack layers={layersBefore} scale={200 / CANVAS_W} label="調整前" fluid />
+            <AvatarStack layers={layersBefore} scale={200 / CANVAS_W} label="調整前" fluid matchHair={false} />
           </div>
           <p className="text-center text-xs font-bold">調整後（ドラッグで移動）</p>
         </>
       )}
       <div ref={box} className="relative mx-auto w-full max-w-[300px] overflow-hidden rounded-2xl border border-border" style={{ aspectRatio: `${CANVAS_W} / ${CANVAS_H}`, background: "linear-gradient(var(--surface), var(--accent-soft))", touchAction: "none" }}>
-        <AvatarStack layers={layers} scale={300 / CANVAS_W} label="試着プレビュー" fluid />
+        <AvatarStack layers={layers} scale={300 / CANVAS_W} label="試着プレビュー" fluid matchHair={false} />
         {edit.imagePath && (
           <div role="slider" aria-label="パーツの位置（ドラッグで動かす）" aria-valuenow={p.x} tabIndex={0}
             onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
@@ -188,6 +225,12 @@ function PartStage({ edit, parts, defaultItems, onChange }: { edit: { id?: strin
           {ctl("基準点Y（元画像px）", Math.round(ay), 0, nh, 1, (v) => setAnchor({ x: ax, y: v }))}
           {ctl("角度（度）", p.rot, -180, 180, 1, (v) => set({ rot: v }))}
         </div>
+        {edit.imagePath && (Math.abs(sx - 1) > 0.005 || Math.abs(sy - 1) > 0.005) && (
+          <div role="status" className="flex flex-col gap-1 rounded-xl bg-accent-soft p-2 text-xs">
+            <p>ドットの大きさが、ほかのパーツとちがいます（横 ×{rd(sx)}・縦 ×{rd(sy)}）。1ドット＝1pxにそろえるのがおすすめです。</p>
+            <button type="button" className="min-h-10 rounded-xl border border-border bg-surface font-bold" onClick={() => setScale(1, 1)}>ドットの大きさをそろえる（×1）</button>
+          </div>
+        )}
         <p className="text-xs text-muted">基準点（青い点）は拡大縮小と回転の中心です。X移動・Y移動は、青い点がキャンバスのどこに来るかを表します（左上が0,0／キャンバスは{CANVAS_W}×{CANVAS_H}）。倍率を変えても青い点は動きません。</p>
       </div>
       <div className="flex items-center gap-2">
