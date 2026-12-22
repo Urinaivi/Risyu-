@@ -152,7 +152,6 @@ export function GachaHomeCard() {
               </div>
             ))}
           </div>
-          <Notices data={data} />
           <div className="flex items-center justify-between">
             {ready > 0 ? <p className="text-sm text-muted">受け取れるクエスト {ready}件</p> : <span />}
             <Link href="/gacha" className="text-sm font-bold text-accent-strong underline">ガチャへ</Link>
@@ -169,7 +168,7 @@ const MENU = [
   { href: "/gacha/dex", label: "図鑑", icon: "book" },
   { href: "/gacha/album", label: "アルバム", icon: "photo" },
   { href: "/gacha/exchange", label: "交換", icon: "gift" },
-  { href: "/gacha/dex", label: "アイテム売却", icon: "ticket" },
+  { href: "/gacha/sell", label: "アイテム売却", icon: "ticket" },
 ] as const;
 
 /** ガチャのトップ（プロトタイプの画面）：ロゴ・チケット・二人の舞台・メニュー */

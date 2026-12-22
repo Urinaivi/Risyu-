@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { GachaHomeCard } from "@/components/gacha/home-avatars";
 import { Avatar, Who, usePeople } from "@/components/people";
-import { Card, ErrorText } from "@/components/ui";
+import { ErrorText } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
 import { DISCLAIMER } from "@/lib/cycle-calc";
 import { weekday } from "@/lib/date";
@@ -28,13 +28,12 @@ type Home = {
   letters: { role: "admin" | "member"; unread: number; unseenResolutions: number };
   points: {
     requests: number; notices: number; balance: number; streak: number; todayCleared: boolean; hasGoal: boolean;
-    partner: { nickname: string; streak: number; todayCleared: boolean } | null;
+    partner: { nickname: string; streak: number; todayCleared: boolean; goal: { dailyLimit: number | null; weeklyLimit: number | null } | null } | null;
   };
 };
 
 const WEEK = ["日", "月", "火", "水", "木", "金", "土"];
 const md = (s: string) => `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}`;
-const dayLabel = (s: string) => `${md(s)}（${WEEK[weekday(s)]}）`;
 const stars = (n: number) => "★".repeat(n) + "☆".repeat(5 - n);
 
 export function HomeView() {
@@ -54,7 +53,6 @@ export function HomeView() {
   if (!data) return <div className="flex flex-col gap-4"><ErrorText message={error} />{!error && <p className="text-sm text-muted">読み込み中…</p>}</div>;
   const { money: m, cycle: c, letters: l } = data;
   const partner = m.partnerName ?? "相手";
-  const q = c.uncertain ? "？" : "";
 
   return (
     <div className="flex flex-col gap-4">
@@ -83,81 +81,61 @@ export function HomeView() {
         </Link>
       )}
 
-      <Card title="お金の差引">
+      <Link href="/money" className="block overflow-hidden rounded-3xl border-2 border-[#f4a9c6] bg-gradient-to-br from-[#fff0f6] to-[#f3ecfb] p-4 shadow-[0_4px_0_#f4a9c6] active:translate-y-px">
+        <p className="mb-2 flex items-center justify-between text-sm font-extrabold text-[#6b3a56]"><span>💰 お金の差引</span><span className="text-xs font-bold text-accent-strong">一覧へ →</span></p>
         {!m.partnerExists ? (
           <p className="text-sm text-muted">相手がまだ登録されていません。</p>
         ) : (
           <>
-            <p className="mb-2 text-lg font-semibold" aria-live="polite">
+            <p className="mb-3 text-lg font-extrabold text-[#6b3a56]" aria-live="polite">
               {m.net === 0 ? "貸し借りはありません" : m.net > 0 ? `${partner}があなたに ${formatYen(m.net)} 返す` : `あなたが${partner}に ${formatYen(-m.net)} 返す`}
             </p>
-            <dl className="mb-3 grid grid-cols-2 gap-2 text-sm text-muted">
-              <div><dt>{partner}の未支払い</dt><dd className="text-text">{formatYen(m.owedToMe)}</dd></div>
-              <div><dt>あなたの未支払い</dt><dd className="text-text">{formatYen(m.iOwe)}</dd></div>
-            </dl>
-            {m.items.length > 0 && (
-              <ul className="mb-3 flex flex-col gap-1 text-sm">
-                {m.items.map((i) => (
-                  <li key={i.id}>
-                    <Link href={`/money/${i.id}`} className="flex min-h-11 items-center justify-between gap-2 border-b border-border">
-                      <span className="min-w-0 truncate">{i.title}<span className="text-xs text-muted">（{i.debtorName}が支払う）</span></span>
-                      <span className="shrink-0">{formatYen(i.remaining)}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <div className="grid grid-cols-2 gap-2 text-center">
+              <div className="rounded-2xl bg-white/80 p-2"><p className="text-xs text-muted">{partner}の未払い 合計</p><p className="text-base font-extrabold">{formatYen(m.owedToMe)}</p></div>
+              <div className="rounded-2xl bg-white/80 p-2"><p className="text-xs text-muted">あなたの未払い 合計</p><p className="text-base font-extrabold">{formatYen(m.iOwe)}</p></div>
+            </div>
           </>
         )}
-        <Link href="/money" className="text-sm text-accent-strong underline">お金の一覧へ{m.openCount > 3 ? `（未精算 ${m.openCount}件）` : ""}</Link>
-      </Card>
+      </Link>
 
-      <Card title="ポイカツ">
-        <p className="mb-1 flex items-center gap-1.5 text-lg font-semibold"><img src="/gacha/ui/point.png" alt="" className="h-7 w-7 object-contain" />{data.points.balance.toLocaleString("ja-JP")}ポイント</p>
-        <p className="mb-1 text-sm">
-          {!data.points.hasGoal ? "今週の目標は、まだ決まっていません。" : data.points.todayCleared ? "今日はクリア済み ✓" : "今日はこれからクリア！"}
-          <span className="text-muted">　連続 {data.points.streak} 日</span>
-        </p>
+      <Link href="/points" className="block rounded-3xl border-2 border-[#ffd37a] bg-gradient-to-br from-[#fff8e6] to-[#fff0f6] p-4 shadow-[0_4px_0_#ffd37a] active:translate-y-px">
+        <p className="mb-2 flex items-center justify-between text-sm font-extrabold text-[#6b3a56]"><span>ポイカツ</span><span className="text-xs font-bold text-accent-strong">ひらく →</span></p>
+        <p className="mb-2 flex items-center gap-2 text-2xl font-extrabold"><img src="/gacha/ui/point.png" alt="" className="h-9 w-9 object-contain" />{data.points.balance.toLocaleString("ja-JP")}<span className="text-sm">ポイント</span></p>
+        <div className="flex flex-wrap gap-2 text-xs font-bold">
+          <span className={`rounded-full px-3 py-1 ${data.points.todayCleared ? "bg-[#d9f5df]" : "bg-white/80"}`}>{!data.points.hasGoal ? "今週の目標は未設定" : data.points.todayCleared ? "今日はクリア済み ✓" : "今日はこれからクリア！"}</span>
+          <span className="rounded-full bg-white/80 px-3 py-1">🔥 連続 {data.points.streak} 日</span>
+        </div>
         {data.points.partner && (
-          <p className="mb-2 text-xs text-muted">
-            <Who name={data.points.partner.nickname} size="xs" />：{data.points.partner.todayCleared ? "今日はクリア済み" : "今日はこれから"}・連続 {data.points.partner.streak} 日
-          </p>
+          <div className="mt-3 rounded-2xl bg-white/80 p-3 text-xs">
+            <p className="mb-1 font-bold"><Who name={data.points.partner.nickname} size="xs" /> の今週の目標</p>
+            <p className="text-sm">{goalText(data.points.partner.goal)}</p>
+            <p className="mt-1 text-muted">{data.points.partner.todayCleared ? "今日はクリア済み" : "今日はこれから"}・連続 {data.points.partner.streak} 日</p>
+          </div>
         )}
-        <Link href="/points" className="text-sm text-accent-strong underline">ポイカツへ</Link>
-      </Card>
+      </Link>
 
-      <Card title="生理の予定">
-        {c.inProgressSince && <p className="mb-2 text-sm font-medium">{md(c.inProgressSince)}から生理の記録が続いています。</p>}
+      <Link href="/cycle" className="block rounded-3xl border-2 border-[#c9b4ea] bg-gradient-to-br from-[#f3ecfb] to-[#fff0f6] p-4 shadow-[0_4px_0_#c9b4ea] active:translate-y-px">
+        <p className="mb-2 flex items-center justify-between text-sm font-extrabold text-[#6b3a56]"><span>🌸 生理の予定</span><span className="text-xs font-bold text-accent-strong">{data.canEditCycle ? "記録と予測へ →" : "見る（閲覧のみ） →"}</span></p>
+        {c.inProgressSince && <p className="mb-2 text-sm font-bold">{md(c.inProgressSince)}から生理の記録が続いています。</p>}
         {c.status === "none" ? (
           <p className="text-sm">記録がまだ足りないため、予測は表示していません。</p>
         ) : (
-          <>
-            {c.status === "reference" && <p className="mb-2 inline-block rounded-full bg-accent-soft px-3 py-1 text-xs">参考値（記録が少ない）</p>}
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-              <dt className="text-muted">次の生理予定日{q}</dt><dd>{c.nextStart ? dayLabel(c.nextStart) : "—"}</dd>
-              <dt className="text-muted">排卵予定日の目安{q}</dt><dd>{c.ovulation ? dayLabel(c.ovulation) : "—"}</dd>
-              <dt className="text-muted">妊娠しやすい時期の目安{q}</dt><dd>{c.fertile ? `${md(c.fertile.from)}〜${md(c.fertile.to)}` : "—"}</dd>
-            </dl>
-            {c.overdueDays > 0 && <p className="mt-2 text-sm font-medium">予定日を{c.overdueDays}日過ぎています。</p>}
-            {c.uncertain && (
-              <details className="mt-2 text-sm">
-                <summary className="min-h-11 cursor-pointer py-2 text-accent-strong">「？」の理由を見る</summary>
-                <ul className="ml-4 list-disc">{c.uncertainReasons.map((r) => <li key={r}>{r}</li>)}</ul>
-              </details>
-            )}
-          </>
+          <div className="flex flex-col gap-2">
+            {c.status === "reference" && <p className="inline-block self-start rounded-full bg-white/80 px-3 py-1 text-xs">参考値（記録が少ない）</p>}
+            {cycleLines(c, data.today).map((t) => <p key={t} className="rounded-2xl bg-white/80 px-3 py-2 text-sm font-bold">{t}</p>)}
+            {c.uncertain && <p className="text-xs text-muted">※「？」は目安です：{c.uncertainReasons.join("／")}</p>}
+          </div>
         )}
-        <p className="mt-3 rounded-xl bg-accent-soft/60 px-3 py-2 text-xs leading-relaxed">{DISCLAIMER}</p>
-        <p className="mt-3 text-sm"><Link href="/cycle" className="text-accent-strong underline">{data.canEditCycle ? "生理の記録と予測へ" : "生理の記録と予測を見る（閲覧のみ）"}</Link></p>
-      </Card>
+        <p className="mt-3 rounded-xl bg-white/60 px-3 py-2 text-xs leading-relaxed">{DISCLAIMER}</p>
+      </Link>
 
-      <Card title="ほしいもの">
+      <div className="rounded-3xl border-2 border-[#9fd8c4] bg-gradient-to-br from-[#eafaf3] to-[#fff8e6] p-4 shadow-[0_4px_0_#9fd8c4]">
+        <p className="mb-2 flex items-center justify-between text-sm font-extrabold text-[#6b3a56]"><span>🎀 ほしいもの</span><Link href="/wishes" className="text-xs font-bold text-accent-strong">ひらく →</Link></p>
         <div className="grid grid-cols-2 gap-3 text-sm">
           {([["あなた", data.wishes.mine], [`${partner}`, data.wishes.partner]] as const).map(([label, w]) => (
-            <div key={label}>
-              <p className="text-muted">{label === "あなた" ? <Who name={data.me.nickname} size="xs" /> : <Who name={label} size="xs" />}の未購入</p>
-              <p className="mb-1 text-base font-semibold">{w.openCount}件</p>
-              {w.top.length > 0 && <p className="mb-1 text-xs text-muted">ほしい度が高いもの</p>}
+            <div key={label} className="rounded-2xl bg-white/80 p-3">
+              <p className="text-xs text-muted">{label === "あなた" ? <Who name={data.me.nickname} size="xs" /> : <Who name={label} size="xs" />}の未購入</p>
+              <p className="mb-1 text-lg font-extrabold">{w.openCount}件</p>
               <ul className="flex flex-col gap-1">
                 {w.top.map((i) => (
                   <li key={i.id}>
@@ -171,8 +149,39 @@ export function HomeView() {
             </div>
           ))}
         </div>
-        <p className="mt-3 text-sm"><Link href="/wishes" className="text-accent-strong underline">ほしいものへ</Link></p>
-      </Card>
+      </div>
     </div>
   );
+}
+
+function goalText(g: { dailyLimit: number | null; weeklyLimit: number | null } | null): string {
+  if (!g) return "まだ決まっていません";
+  const a: string[] = [];
+  if (g.dailyLimit !== null) a.push(`1日 ${g.dailyLimit.toLocaleString("ja-JP")}ポイントまで`);
+  if (g.weeklyLimit !== null) a.push(`1週間 ${g.weeklyLimit.toLocaleString("ja-JP")}ポイントまで`);
+  return a.join("／");
+}
+
+function diffDays(a: string, b: string): number {
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
+}
+
+function cycleLines(c: Home["cycle"], today: string): string[] {
+  const q = c.uncertain ? "？" : "";
+  const out: string[] = [];
+  if (c.nextStart) {
+    const d = diffDays(today, c.nextStart);
+    if (c.overdueDays > 0 || d < 0) out.push(`生理予定日を${c.overdueDays > 0 ? c.overdueDays : -d}日過ぎています${q}`);
+    else if (d === 0) out.push(`今日が生理予定日です${q}${"／いらいらしやすいかも"}`);
+    else out.push(`生理予定日まであと${d}日${q}${d <= 7 ? "／いらいらしやすいかも" : ""}`);
+  }
+  if (c.ovulation) {
+    const o = diffDays(today, c.ovulation);
+    const inFertile = !!c.fertile && today >= c.fertile.from && today <= c.fertile.to;
+    const state = inFertile ? "妊娠しやすい時期" : "妊娠しにくい時期";
+    if (o > 0) out.push(`今日は排卵予定日まであと${o}日${q}／${state}`);
+    else if (o === 0) out.push(`今日は排卵予定日${q}／${state}`);
+    else out.push(`排卵日は過ぎており／${state}${q}`);
+  }
+  return out;
 }

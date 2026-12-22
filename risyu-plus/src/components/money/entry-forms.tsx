@@ -244,7 +244,7 @@ export function GasForm({ me, partner, submitLabel, busy, error, onSubmit, initi
     <form onSubmit={submit}>
       <ErrorText message={localError ?? error} />
       <CommonFields {...{ title, setTitle, memo, setMemo, date, setDate, time, setTime }} />
-      <Field group label="支払う人（ガソリン代を払う人）" hint={`${nameOf(accountantSide, me, partner)} が立て替えた、という記録になります`}>
+      <Field group label="支払う人（送迎してもらった人）" hint={`車の持ち主の ${nameOf(accountantSide, me, partner)} が給油代を立て替えていて、${nameOf(debtorSide, me, partner)} が自分の分を後から払います。受け取る人：${nameOf(accountantSide, me, partner)}`}>
         <SidePicker name="debtorSide" value={debtorSide} onChange={setDebtorSide} me={me} partner={partner} />
       </Field>
       <RoutePicker distance={distance} onPick={setDistance} />
@@ -259,6 +259,7 @@ export function GasForm({ me, partner, submitLabel, busy, error, onSubmit, initi
           <>
             <p>使用量：{(preview.usageHundredths / 100).toFixed(2)} L</p>
             <p>総額：<strong>{formatYen(preview.total)}</strong></p>
+            <p>支払う人：{nameOf(debtorSide, me, partner)} ／ 受け取る人：{nameOf(accountantSide, me, partner)}</p>
             <p>{nameOf(debtorSide, me, partner)} の支払額：<strong>{formatYen(preview.repay)}</strong></p>
             {preview.repay < 1 && <p className="text-danger">支払額が0円のため登録できません</p>}
           </>

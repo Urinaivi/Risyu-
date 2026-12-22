@@ -12,8 +12,8 @@ const letterBody = z.object({
   type: z.enum(LETTER_TYPES, { error: "種類を選んでください" }),
   title: z.string({ error: "題名を入力してください" }).transform((s) => s.trim())
     .pipe(z.string().min(1, "題名を入力してください").max(50, "題名は50文字以内にしてください").refine(noCtl, "使えない文字が含まれています")),
-  body: z.string({ error: "本文を入力してください" }).transform((s) => clean(s).trim())
-    .pipe(z.string().min(1, "本文を入力してください").max(1000, "本文は1000文字以内にしてください").refine(noCtl, "使えない文字が含まれています")),
+  body: z.string({ error: "本文が正しくありません" }).default("").transform((s) => clean(s).trim())
+    .pipe(z.string().max(1000, "本文は1000文字以内にしてください").refine(noCtl, "使えない文字が含まれています")),
 });
 type Ctx = { params: Promise<{ id: string }> };
 

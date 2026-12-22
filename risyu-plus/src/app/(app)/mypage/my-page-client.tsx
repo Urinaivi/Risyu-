@@ -5,6 +5,7 @@ import { callApi, downloadApi } from "@/lib/api-client";
 import { Button, ErrorText, Field, MenuItem, MenuLink, inputClass } from "@/components/ui";
 import { Avatar, usePeople } from "@/components/people";
 import { DEFAULT_COLOR, PRESET_COLORS, isHexColor } from "@/lib/theme-color";
+import { SfxSettings } from "@/components/sfx-settings";
 import { NotifySettings } from "@/components/notify-settings";
 import { RecoveryKeyView } from "@/components/recovery-key-view";
 
@@ -38,6 +39,7 @@ export function MyPageClient({ nickname, role }: { nickname: string; role: "admi
       <MenuItem title="プロフィール" description="アイコンとニックネーム" icon="🧸"><ProfileForm role={role} fallbackNickname={nickname} /></MenuItem>
       <MenuLink href="/letters" title="お便り" description="エラーの報告や、ほしい機能を送る" icon="💌" badge={letterBadge} />
       <MenuItem title="表示設定" description="テーマカラーと、ダーク表示" icon="🎨"><SettingsForm /></MenuItem>
+      <MenuItem title="効果音" description="ぽん・ガチャの音" icon="🔊"><SfxSettings /></MenuItem>
       <MenuItem title="通知" description="iPhoneへのお知らせ" icon="🔔"><NotifySettings /></MenuItem>
       <MenuItem title="パスワードの変更" icon="🔑"><PasswordForm /></MenuItem>
       {role === "admin" && (

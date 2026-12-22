@@ -40,7 +40,10 @@ export function ThemeDetail({ themeId }: { themeId: string }) {
   }, []);
 
   const theme = home?.themes.find((t) => t.id === themeId);
-  const list = useMemo(() => (parts ?? []).filter((p) => p.themeId === themeId), [parts, themeId]);
+  const list = useMemo(() => {
+    const rank: Record<string, number> = { SECRET: 5, SSR: 4, SR: 3, R: 2, N: 1 };
+    return (parts ?? []).filter((p) => p.themeId === themeId).sort((a, b) => rank[b.rarity] - rank[a.rarity]);   // レア度の高い順
+  }, [parts, themeId]);
   const byId = useMemo(() => {
     const m = new Map<string, PartLite>(owned);
     for (const p of parts ?? []) m.set(p.id, p);

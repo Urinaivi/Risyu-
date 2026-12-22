@@ -87,7 +87,7 @@ export function DebtDetail({ id }: { id: string }) {
         <dl className="grid grid-cols-[7rem_1fr] gap-y-1 text-sm">
           <dt className="text-muted">日時</dt><dd>{formatDateTime(d.occurredOn, d.occurredTime)}</dd>
           <dt className="text-muted">種類</dt><dd>{SOURCE_LABEL[d.source]}</dd>
-          <dt className="text-muted">会計者</dt><dd><Who name={d.paidByName} size="xs" /></dd>
+          <dt className="text-muted">受け取る人（会計者）</dt><dd><Who name={d.paidByName} size="xs" /></dd>
           <dt className="text-muted">返す人</dt><dd>{d.debtorName}</dd>
           <dt className="text-muted">支払総額</dt><dd>{formatYen(d.totalPaid)}</dd>
           <dt className="text-muted">返す額</dt><dd>{formatYen(d.amount)}</dd>

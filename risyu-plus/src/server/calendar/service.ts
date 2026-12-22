@@ -1,4 +1,4 @@
-import { query } from "../db";
+import { query, withTx } from "../db";
 import { ApiError } from "../errors";
 import type { AuthUser } from "../auth/session";
 import { averagePeriodDays, predictCycle, type CycleInfo } from "../../lib/cycle-calc";
@@ -25,6 +25,8 @@ export type Memo = {
 };
 export type Period = { id: string; start: string; end: string | null; version: number };
 export type Spotting = { id: string; date: string };
+export type DayDetail = { date: string; flow: "heavy" | "normal" | "light" | null; irritability: number | null; symptoms: string[] };
+export const SYMPTOMS = ["headache", "cramps", "backache", "tired"] as const;
 
 type MemoRow = { id: string; d: string; body: string; created_by: string; nick: string; version: number };
 const toMemo = (r: MemoRow, me: string): Memo => ({
@@ -51,6 +53,14 @@ async function allPeriods(): Promise<Period[]> {
   return rows.map((r) => ({ id: r.id, start: r.s, end: r.e, version: r.version }));
 }
 
+async function detailsBetween(from: string, to: string): Promise<DayDetail[]> {
+  const rows = await query<{ d: string; flow: DayDetail["flow"]; irritability: number | null; symptoms: string[] }>(
+    `select ${D("day")} as d, flow, irritability, symptoms from public.period_day_details where day between $1::date and $2::date order by day`,
+    [from, to],
+  );
+  return rows.map((r) => ({ date: r.d, flow: r.flow, irritability: r.irritability, symptoms: r.symptoms }));
+}
+
 async function spottingBetween(from: string, to: string): Promise<Spotting[]> {
   const rows = await query<{ id: string; d: string }>(
     `select id, ${D("spotting_date")} as d from public.period_spotting_records
@@ -73,15 +83,15 @@ export async function getCalendar(user: AuthUser, month: string) {
   const from = gridStart(month);
   const to = addDays(from, 41);
   const today = jstToday();
-  const [memos, periods, spotting] = await Promise.all([
-    memosBetween(from, to, user.id), allPeriods(), spottingBetween(from, to),
+  const [memos, periods, spotting, details] = await Promise.all([
+    memosBetween(from, to, user.id), allPeriods(), spottingBetween(from, to), detailsBetween(from, to),
   ]);
   const { cycle, averagePeriod } = summarize(periods, today);
   return {
     month, from, to, today, canEdit: user.role === "admin",
     memos,
     periods: periods.filter((p) => p.start <= to && (p.end ?? "9999-12-31") >= from),
-    spotting, cycle, averagePeriod,
+    spotting, details, cycle, averagePeriod,
   };
 }
 
@@ -236,3 +246,60 @@ export async function deleteSpotting(user: AuthUser, id: string): Promise<void> 
   if (!rows[0]) throw new ApiError("not_found", "その記録は見つかりません（すでに削除された可能性があります）");
 }
 
+
+// ---------- 生理の日ごとの記録（管理者だけ）：その日を「生理」にする／やめる、と、その日の詳細 ----------
+export async function setPeriodDay(
+  user: AuthUser,
+  input: { date: string; on: boolean; flow?: DayDetail["flow"]; irritability?: number | null; symptoms?: string[] },
+): Promise<void> {
+  assertAdmin(user);
+  const today = jstToday();
+  if (input.date > today) throw new ApiError("bad_request", "未来の日付には生理の記録を入れられません");
+  const d = input.date;
+  await withTx(async (tx) => {
+    await tx.query(`select pg_advisory_xact_lock(7731)`);
+    const rows = (await tx.query<{ id: string; s: string; e: string | null }>(
+      `select id, ${D("start_date")} as s, ${D("end_date")} as e from public.period_records order by start_date`,
+    ));
+    const eff = (r: { e: string | null }) => r.e ?? today;
+    const cur = rows.find((r) => d >= r.s && d <= eff(r));
+    if (input.on) {
+      if (!cur) {
+        const before = rows.find((r) => r.e !== null && addDays(r.e, 1) === d);
+        const after = rows.find((r) => r.s === addDays(d, 1));
+        const len = (a: string, b: string | null) => diffDays(a, b ?? today) + 1;
+        if (before && after) {
+          if (len(before.s, after.e) > MAX_PERIOD_DAYS) throw new ApiError("bad_request", `期間が長すぎます（${MAX_PERIOD_DAYS}日以内）`);
+          await tx.query(`delete from public.period_records where id = $1`, [after.id]);
+          await tx.query(`update public.period_records set end_date = $2 where id = $1`, [before.id, after.e]);
+        } else if (before) {
+          if (len(before.s, d) > MAX_PERIOD_DAYS) throw new ApiError("bad_request", `期間が長すぎます（${MAX_PERIOD_DAYS}日以内）`);
+          await tx.query(`update public.period_records set end_date = $2 where id = $1`, [before.id, d]);
+        } else if (after) {
+          if (len(d, after.e) > MAX_PERIOD_DAYS) throw new ApiError("bad_request", `期間が長すぎます（${MAX_PERIOD_DAYS}日以内）`);
+          await tx.query(`update public.period_records set start_date = $2 where id = $1`, [after.id, d]);
+        } else {
+          await tx.query(`insert into public.period_records (start_date, end_date, created_by) values ($1, $1, $2)`, [d, user.id]);
+        }
+      }
+      const symptoms = (input.symptoms ?? []).filter((x, i, a) => (SYMPTOMS as readonly string[]).includes(x) && a.indexOf(x) === i);
+      await tx.query(
+        `insert into public.period_day_details (day, flow, irritability, symptoms, updated_by) values ($1, $2, $3, $4, $5)
+         on conflict (day) do update set flow = excluded.flow, irritability = excluded.irritability, symptoms = excluded.symptoms, updated_by = excluded.updated_by, updated_at = now()`,
+        [d, input.flow ?? null, input.irritability ?? null, symptoms, user.id],
+      );
+    } else {
+      if (cur) {
+        const e = eff(cur);
+        if (cur.s === d && e === d) await tx.query(`delete from public.period_records where id = $1`, [cur.id]);
+        else if (cur.s === d) await tx.query(`update public.period_records set start_date = $2 where id = $1`, [cur.id, addDays(d, 1)]);
+        else if (e === d) await tx.query(`update public.period_records set end_date = $2 where id = $1`, [cur.id, addDays(d, -1)]);
+        else {
+          await tx.query(`update public.period_records set end_date = $2 where id = $1`, [cur.id, addDays(d, -1)]);
+          await tx.query(`insert into public.period_records (start_date, end_date, created_by) values ($1, $2, $3)`, [addDays(d, 1), cur.e, user.id]);
+        }
+      }
+      await tx.query(`delete from public.period_day_details where day = $1`, [d]);
+    }
+  });
+}

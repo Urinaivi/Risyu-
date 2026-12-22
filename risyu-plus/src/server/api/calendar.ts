@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isValidDate } from "../../lib/date";
 import {
-  createMemo, createPeriod, createSpotting, deleteMemo, deletePeriod, deleteSpotting,
+  createMemo, createPeriod, setPeriodDay, createSpotting, deleteMemo, deletePeriod, deleteSpotting,
   getCalendar, getCycle, updateMemo, updatePeriod,
 } from "../calendar/service";
 import { api, json, readJson, requireSession } from "../http";
@@ -64,5 +64,17 @@ export const spottingCreateHandler = api(async (req) => {
 export const spottingDeleteHandler = api<Ctx>(async (req, ctx) => {
   const s = await requireSession(req, { write: true });
   await deleteSpotting(s.user, (await ctx.params).id);
+  return json({ ok: true });
+});
+
+export const periodDayHandler = api(async (req) => {
+  const s = await requireSession(req, { write: true });
+  const b = await readJson(req, z.object({
+    date, on: z.boolean(),
+    flow: z.enum(["heavy", "normal", "light"]).nullable().optional(),
+    irritability: z.number().int().min(0).max(100).nullable().optional(),
+    symptoms: z.array(z.enum(["headache", "cramps", "backache", "tired"])).max(4).optional(),
+  }));
+  await setPeriodDay(s.user, b);
   return json({ ok: true });
 });

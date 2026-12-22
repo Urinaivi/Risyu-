@@ -11,9 +11,12 @@ import { todayJst } from "@/components/money/use-money";
 type Memo = { id: string; date: string; body: string; createdByName: string; mine: boolean; version: number };
 type Period = { id: string; start: string; end: string | null; version: number };
 type Spotting = { id: string; date: string };
+type Detail = { date: string; flow: "heavy" | "normal" | "light" | null; irritability: number | null; symptoms: string[] };
+const FLOW_LABEL = { heavy: "多い", normal: "普通", light: "少ない" } as const;
+const SYMPTOM_LABEL: Record<string, string> = { headache: "頭痛", cramps: "腹痛", backache: "腰痛", tired: "だるい" };
 type CalendarData = {
   month: string; from: string; to: string; today: string; canEdit: boolean;
-  memos: Memo[]; periods: Period[]; spotting: Spotting[]; cycle: CycleInfo; averagePeriod: number | null;
+  memos: Memo[]; periods: Period[]; spotting: Spotting[]; details: Detail[]; cycle: CycleInfo; averagePeriod: number | null;
 };
 type CycleData = {
   today: string; canEdit: boolean; periods: Period[]; spotting: Spotting[]; cycle: CycleInfo; averagePeriod: number | null;
@@ -157,13 +160,12 @@ function DayPanel({ day, data, onChanged, onClose }: { day: string; data: Calend
     onChanged();
   }
   const future = day > data.today;
-  const openPeriod = data.periods.find((p) => p.end === null);
 
   return (
     <Card title={dayLabel(day)}>
       <ErrorText message={error} />
       <div className="mb-4 flex flex-col gap-1 text-sm">
-        {period && <p>生理の記録：{md(period.start)}〜{period.end ? md(period.end) : "（継続中）"}</p>}
+        {period && <p>生理の記録があります（この日を含む {md(period.start)}〜{period.end ? md(period.end) : "継続中"}）</p>}
         {spot && <p>不正出血・少量出血の記録があります</p>}
         {pred.period && <p>生理予定の目安の日です{data.cycle.uncertain ? "（？）" : ""}</p>}
         {pred.ovulation && <p>排卵予定日の目安です{data.cycle.uncertain ? "（？）" : ""}</p>}
@@ -206,38 +208,7 @@ function DayPanel({ day, data, onChanged, onClose }: { day: string; data: Calend
         <Button type="submit" busy={busy} disabled={Array.from(body.trim()).length === 0 || Array.from(body.trim()).length > 100}>追加する</Button>
       </form>
 
-      {data.canEdit ? (
-        <div className="mt-5 flex flex-col gap-2 border-t border-border pt-4">
-          <h3 className="text-sm font-semibold">生理の記録（管理者のみ）</h3>
-          {!future && !period && !openPeriod && (
-            <ConfirmButton variant="primary" label="この日を生理の開始日にする" confirmLabel="記録する" busy={busy}
-              message={`${dayLabel(day)}を生理の開始日として記録します。`}
-              onConfirm={() => run(() => callApi("POST", "/api/periods", { start: day, end: null }))} />
-          )}
-          {!future && !period && openPeriod && day > openPeriod.start && (
-            <p className="text-xs text-muted">{md(openPeriod.start)}開始の記録に終了日が入っていません。その記録の終了日を先に入れてください。</p>
-          )}
-          {period && period.end === null && day >= period.start && (
-            <ConfirmButton variant="primary" label="この日を生理の終了日にする" confirmLabel="記録する" busy={busy}
-              message={`${md(period.start)}からの生理を、${dayLabel(day)}で終了として記録します。`}
-              onConfirm={() => run(() => callApi("PATCH", `/api/periods/${period.id}`, { start: period.start, end: day, expectedVersion: period.version }))} />
-          )}
-          {period && <p className="text-xs text-muted">開始日・終了日の修正や削除は「生理の記録と予測」ページでできます。</p>}
-          {!future && !spot && (
-            <ConfirmButton variant="ghost" label="不正出血・少量出血を記録する" confirmLabel="記録する" busy={busy}
-              message="この日を「不正出血・少量出血」として記録します。生理の予測には使いません。"
-              onConfirm={() => run(() => callApi("POST", "/api/spotting", { date: day }))} />
-          )}
-          {spot && (
-            <ConfirmButton label="不正出血・少量出血の記録を削除する" confirmLabel="削除する" busy={busy}
-              message="この日の記録を削除します。元に戻せません。"
-              onConfirm={() => run(() => callApi("DELETE", `/api/spotting/${spot.id}`))} />
-          )}
-          {future && <p className="text-xs text-muted">未来の日付には生理の記録は入れられません。</p>}
-        </div>
-      ) : (
-        <p className="mt-5 border-t border-border pt-3 text-xs text-muted">生理の記録は閲覧のみです。</p>
-      )}
+      <PeriodDay day={day} data={data} future={future} spot={spot} busy={busy} run={run} />
       <div className="mt-4"><Button type="button" variant="ghost" onClick={onClose}>閉じる</Button></div>
     </Card>
   );
@@ -435,5 +406,83 @@ function SpottingRow({ s, canEdit, onDone }: { s: Spotting; canEdit: boolean; on
         </div>
       )}
     </li>
+  );
+}
+
+// ---------- 生理の日ごとの記録：生理スイッチと、その日の詳細（量・イライラ度・体調） ----------
+function PeriodDay({ day, data, future, spot, busy, run }: {
+  day: string; data: CalendarData; future: boolean; spot: Spotting | undefined; busy: boolean;
+  run: (fn: () => ReturnType<typeof callApi>, after?: () => void) => Promise<void>;
+}) {
+  const isPeriod = data.periods.some((p) => day >= p.start && day <= (p.end ?? data.today));
+  const det = data.details.find((x) => x.date === day);
+  const [flow, setFlow] = useState<Detail["flow"]>(det?.flow ?? null);
+  const [irr, setIrr] = useState(det?.irritability ?? 0);
+  const [sym, setSym] = useState<string[]>(det?.symptoms ?? []);
+  const save = (on: boolean) => run(() => callApi("PUT", "/api/period-days", { date: day, on, flow: on ? flow : null, irritability: on ? irr : null, symptoms: on ? sym : [] }));
+
+  if (!data.canEdit) {
+    return (
+      <div className="mt-5 border-t border-border pt-3 text-sm">
+        <p className="mb-1 text-xs text-muted">生理の記録は閲覧のみです。</p>
+        {isPeriod && det && (
+          <ul className="flex flex-col gap-0.5">
+            {det.flow && <li>量：{FLOW_LABEL[det.flow]}</li>}
+            {det.irritability !== null && <li>イライラ度：{det.irritability}%</li>}
+            {det.symptoms.length > 0 && <li>体調：{det.symptoms.map((x) => SYMPTOM_LABEL[x]).join("・")}</li>}
+          </ul>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="mt-5 flex flex-col gap-3 border-t border-border pt-4">
+      <h3 className="text-sm font-semibold">生理の記録（管理者のみ）</h3>
+      {future ? <p className="text-xs text-muted">未来の日付には生理の記録は入れられません。</p> : (
+        <>
+          <label className="flex min-h-11 items-center justify-between gap-3 rounded-2xl bg-accent-soft/50 px-3">
+            <span className="text-sm font-bold">この日は生理の日</span>
+            <input type="checkbox" role="switch" aria-label="生理スイッチ" className="h-6 w-11 cursor-pointer accent-[var(--accent)]" checked={isPeriod} disabled={busy} onChange={(e) => save(e.target.checked)} />
+          </label>
+          {isPeriod && (
+            <div className="flex flex-col gap-3 rounded-2xl border border-border p-3">
+              <div role="group" aria-label="量">
+                <p className="mb-1 text-sm font-medium">量</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {(["heavy", "normal", "light"] as const).map((k) => (
+                    <button key={k} type="button" aria-pressed={flow === k} onClick={() => setFlow(flow === k ? null : k)}
+                      className={`min-h-11 rounded-xl border text-sm font-semibold ${flow === k ? "border-primary bg-accent-soft" : "border-border bg-field"}`}>{FLOW_LABEL[k]}</button>
+                  ))}
+                </div>
+              </div>
+              <label className="block">
+                <span className="mb-1 flex justify-between text-sm font-medium"><span>イライラ度</span><b>{irr}%</b></span>
+                <input type="range" min={0} max={100} step={5} value={irr} onChange={(e) => setIrr(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
+              </label>
+              <div role="group" aria-label="体調">
+                <p className="mb-1 text-sm font-medium">体調</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {Object.entries(SYMPTOM_LABEL).map(([k, v]) => (
+                    <button key={k} type="button" aria-pressed={sym.includes(k)} onClick={() => setSym(sym.includes(k) ? sym.filter((x) => x !== k) : [...sym, k])}
+                      className={`min-h-11 rounded-xl border text-sm font-semibold ${sym.includes(k) ? "border-primary bg-accent-soft" : "border-border bg-field"}`}>{v}</button>
+                  ))}
+                </div>
+              </div>
+              <Button type="button" busy={busy} onClick={() => save(true)}>この日の詳細を保存</Button>
+            </div>
+          )}
+          {!spot && (
+            <ConfirmButton variant="ghost" label="不正出血・少量出血を記録する" confirmLabel="記録する" busy={busy}
+              message="この日を「不正出血・少量出血」として記録します。生理の予測には使いません。"
+              onConfirm={() => run(() => callApi("POST", "/api/spotting", { date: day }))} />
+          )}
+          {spot && (
+            <ConfirmButton label="不正出血・少量出血の記録を削除する" confirmLabel="削除する" busy={busy}
+              message="この日の記録を削除します。元に戻せません。"
+              onConfirm={() => run(() => callApi("DELETE", `/api/spotting/${spot.id}`))} />
+          )}
+        </>
+      )}
+    </div>
   );
 }

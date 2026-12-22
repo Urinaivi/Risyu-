@@ -86,7 +86,7 @@ export function MoneyList() {
                   <span className="font-semibold">{d.title}</span>
                   {d.deletedAt ? <span className="rounded-full bg-border px-2 py-0.5 text-xs">削除済み</span> : <StatusChip status={d.status} />}
                 </div>
-                <p className="text-sm text-muted">{formatDateTime(d.occurredOn, d.occurredTime)} ・ {SOURCE_LABEL[d.source]} ・ 会計者 <Who name={d.paidByName} size="xs" /></p>
+                <p className="text-sm text-muted">{formatDateTime(d.occurredOn, d.occurredTime)} ・ {SOURCE_LABEL[d.source]} ・ 受け取る人 <Who name={d.paidByName} size="xs" /></p>
                 <p className="mt-1 text-sm">
                   {d.debtorName} が返す：<strong>{formatYen(d.remaining)}</strong>
                   {d.remaining !== d.amount && <span className="text-muted">（元 {formatYen(d.amount)}）</span>}

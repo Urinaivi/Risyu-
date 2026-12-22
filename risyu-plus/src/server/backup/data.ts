@@ -28,6 +28,7 @@ export const TABLES: TableDef[] = [
   { name: "calendar_memos", modes: BOTH },
   { name: "period_records", modes: BOTH },
   { name: "period_spotting_records", modes: BOTH },
+  { name: "period_day_details", modes: BOTH },
   { name: "wish_images", modes: FULL },
   { name: "wish_items", modes: BOTH },
   { name: "user_settings", modes: BOTH },

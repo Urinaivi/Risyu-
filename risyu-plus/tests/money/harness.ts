@@ -164,6 +164,7 @@ export async function bootstrap(): Promise<Harness> {
     if (path === "/api/memos") return cal.memoCreateHandler;
     if (/^\/api\/memos\/[^/]+$/.test(path)) return method === "PATCH" ? cal.memoUpdateHandler : cal.memoDeleteHandler;
     if (path === "/api/periods") return cal.periodCreateHandler;
+    if (path === "/api/period-days") return cal.periodDayHandler;
     if (/^\/api\/periods\/[^/]+$/.test(path)) return method === "PATCH" ? cal.periodUpdateHandler : cal.periodDeleteHandler;
     if (path === "/api/spotting") return cal.spottingCreateHandler;
     if (/^\/api\/spotting\/[^/]+$/.test(path)) return cal.spottingDeleteHandler;

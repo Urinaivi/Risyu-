@@ -13,7 +13,7 @@ export function Card({ title, children }: { title?: string; children: ReactNode 
   );
 }
 
-export function Field({ label, hint, children, group }: { label: string; hint?: string; children: ReactNode; group?: boolean }) {
+export function Field({ label, hint, children, group }: { label: ReactNode; hint?: string; children: ReactNode; group?: boolean }) {
   const id = useId();
   // ラジオボタンなど、複数の選択肢を含む欄は label で包まない（入れ子の label だと、押した選択肢が正しく選ばれない）
   if (group) {
@@ -143,5 +143,52 @@ export function MenuLink({ href, title, description, icon, badge }: { href: stri
       {badge ? <span className="rounded-full bg-primary px-2.5 py-0.5 text-xs font-bold text-primary-text" aria-label={`${badge}件`}>{badge}</span> : null}
       <span aria-hidden="true" className="text-muted">›</span>
     </Link>
+  );
+}
+
+/** 日付をえらぶ欄。自分たちのカレンダー画面で選ぶ（スマホの標準カレンダーの「リセット」が効かないことがあるため）。「リセット」で未設定に戻る */
+export function DateField({ value, onChange, max, name }: { value: string; onChange: (v: string) => void; max?: string; name?: string }) {
+  const [open, setOpen] = useState(false);
+  const [ym, setYm] = useState(() => {
+    const init = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+    return { y: Number(init.slice(0, 4)), m: Number(init.slice(5, 7)) };
+  });
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const first = new Date(Date.UTC(ym.y, ym.m - 1, 1)).getUTCDay();
+  const days = new Date(Date.UTC(ym.y, ym.m, 0)).getUTCDate();
+  const cells: (number | null)[] = [...Array(first).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)];
+  const shift = (d: number) => setYm((c) => { const t = c.y * 12 + (c.m - 1) + d; return { y: Math.floor(t / 12), m: (t % 12) + 1 }; });
+  const label = value ? `${value.slice(0, 4)}年${Number(value.slice(5, 7))}月${Number(value.slice(8, 10))}日` : "未設定";
+  return (
+    <>
+      <input type="hidden" name={name} value={value} />
+      <button type="button" onClick={() => { if (value) setYm({ y: Number(value.slice(0, 4)), m: Number(value.slice(5, 7)) }); setOpen(true); }}
+        className={`${inputClass} flex min-h-11 items-center justify-between text-left`} aria-haspopup="dialog">
+        <span className={value ? "" : "text-muted"}>{label}</span><span aria-hidden>📅</span>
+      </button>
+      <Modal open={open} onClose={() => setOpen(false)} title="日付をえらぶ">
+        <div className="flex items-center justify-between pb-2">
+          <button type="button" aria-label="前の月" onClick={() => shift(-1)} className="min-h-11 min-w-11 rounded-full border border-border text-lg">‹</button>
+          <p className="font-bold">{ym.y}年{ym.m}月</p>
+          <button type="button" aria-label="次の月" onClick={() => shift(1)} className="min-h-11 min-w-11 rounded-full border border-border text-lg">›</button>
+        </div>
+        <div className="grid grid-cols-7 gap-1 text-center text-xs text-muted">{["日", "月", "火", "水", "木", "金", "土"].map((d) => <span key={d}>{d}</span>)}</div>
+        <div className="mt-1 grid grid-cols-7 gap-1">
+          {cells.map((d, i) => {
+            if (d === null) return <span key={i} />;
+            const v = `${ym.y}-${pad(ym.m)}-${pad(d)}`;
+            const off = !!max && v > max;
+            return (
+              <button key={i} type="button" disabled={off} onClick={() => { onChange(v); setOpen(false); }}
+                className={`min-h-11 rounded-xl text-sm ${v === value ? "bg-accent font-bold text-white" : "bg-field"} ${off ? "opacity-30" : ""}`}>{d}</button>
+            );
+          })}
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <Button type="button" variant="ghost" onClick={() => { onChange(""); setOpen(false); }}>リセット</Button>
+          <Button type="button" variant="ghost" onClick={() => setOpen(false)}>とじる</Button>
+        </div>
+      </Modal>
+    </>
   );
 }

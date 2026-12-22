@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { playSfx } from "@/lib/sfx";
 import { callApi } from "@/lib/api-client";
 import { ErrorText } from "@/components/ui";
 
@@ -12,7 +13,7 @@ export function QuestsCard({ quests, allBonusGranted, onChanged }: { quests: Que
   async function claim(id: string) {
     setError(null);
     const r = await callApi("POST", "/api/gacha/quests/claim", { quest: id });
-    if (!r.ok) setError(r.message); else onChanged();
+    if (!r.ok) setError(r.message); else { playSfx("coin"); onChanged(); }
   }
   return (
     <section aria-label="今日のクエスト" className="rounded-2xl border-2 border-[#f4a9c6] bg-white p-3 shadow-[0_3px_0_#f4a9c6]">

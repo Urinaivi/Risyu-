@@ -1,9 +1,10 @@
 /* eslint-disable @next/next/no-img-element */
 "use client";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, ErrorText } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
+import { playSfx } from "@/lib/sfx";
 import { renderResultImage } from "@/lib/gacha/result-image";
 import { PartImg, RARITY_STYLE, useGachaHome, type Result } from "./gacha-shared";
 
@@ -18,6 +19,12 @@ export function PlayView({ themeId, count }: { themeId: string; count: 1 | 10 })
   const requestId = useRef<string | null>(null);
   const theme = data?.themes.find((t) => t.id === themeId);
   const back = `/gacha/draw/${themeId}`;
+  const curRarity = result?.pulls[step]?.rarity;
+  useEffect(() => {
+    if (!curRarity) return;
+    const t = setTimeout(() => playSfx(curRarity === "SECRET" ? "secret" : curRarity === "SSR" ? "ssr" : curRarity === "SR" ? "rare" : "ok"), 250);
+    return () => clearTimeout(t);
+  }, [curRarity, step, result]);
 
   async function doDraw() {
     if (!theme) return;
@@ -34,6 +41,7 @@ export function PlayView({ themeId, count }: { themeId: string; count: 1 | 10 })
         await callApi("POST", "/api/gacha/albums", { ...img, meta: { themeName: theme.name, count: r.data.count, at: new Date().toISOString() } });
       } catch { /* アルバムに保存できなくても続ける */ }
     })();
+    playSfx("draw");
     setStep(0); setAll(false); setResult(r.data);
     void load();
   }

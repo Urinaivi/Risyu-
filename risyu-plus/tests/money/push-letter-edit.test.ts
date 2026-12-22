@@ -106,7 +106,7 @@ describe("お便りの編集", () => {
     expect((await h.q("select count(*)::int c from public.letter_edits where letter_id=$1", [id]))[0].c).toBe(2);
   });
   it("入力は検証され、変更がなければ400", async () => {
-    for (const o of [{ type: "x" }, { title: " " }, { body: "" }, { body: "あ".repeat(1001) }])
+    for (const o of [{ type: "x" }, { title: " " }, { body: "あ".repeat(1001) }])
       expect((await edit("partner", id, o)).status, JSON.stringify(o)).toBe(400);
     expect((await edit("partner", id, { title: "2回目", body: "2回目の本文" })).status).toBe(400);
     expect((await h.call(h.partner, "PATCH", `/api/letters/${id}`, { type: "request", title: "a", body: "b" }, { csrf: null })).status).toBe(403);

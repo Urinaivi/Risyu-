@@ -3,7 +3,7 @@ import { Avatar, Who, usePeople } from "@/components/people";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { Button, Card, ConfirmButton, ErrorText, Field, inputClass } from "@/components/ui";
+import { Button, Card, ConfirmButton, DateField, ErrorText, Field, Modal, inputClass } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
 import { formatYen } from "@/lib/money-calc";
 import { todayJst } from "@/components/money/use-money";
@@ -31,19 +31,19 @@ function Thumb({ url, size = 64 }: { url: string | null; size?: number }) {
 
 // ---------- カテゴリ入力（入力中に、候補を入力欄のすぐ下に出す） ----------
 function CategoryInput({ value, categories, onChange }: { value: string; categories: string[]; onChange: (v: string) => void }) {
-  const [open, setOpen] = useState(false);
   const typed = value.trim().toLowerCase();
-  const list = categories.filter((c) => c !== value && (typed === "" || c.toLowerCase().includes(typed))).slice(0, 8);
+  // 入力中も、登録済みのカテゴリを入力欄のすぐ下に出しておく（入力した文字を含むものを前に並べる）
+  const list = [...categories].sort((x, y) => Number(y.toLowerCase().includes(typed)) - Number(x.toLowerCase().includes(typed))).slice(0, 12);
   return (
-    <div className="relative">
-      <input name="category" className={inputClass} value={value} maxLength={20} autoComplete="off" role="combobox" aria-expanded={open && list.length > 0} aria-controls="wish-category-list" aria-autocomplete="list"
-        onChange={(e) => { onChange(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} />
-      {open && list.length > 0 && (
-        <ul id="wish-category-list" role="listbox" aria-label="登録済みのカテゴリ" className="absolute left-0 right-0 top-full z-20 mt-1 max-h-52 overflow-auto rounded-xl border border-border bg-surface shadow-lg">
+    <div>
+      <input name="category" className={inputClass} value={value} maxLength={20} autoComplete="off" onChange={(e) => onChange(e.target.value)} />
+      {list.length > 0 && (
+        <ul aria-label="登録済みのカテゴリ（タップで入力）" className="mt-2 flex flex-wrap gap-2">
           {list.map((c) => (
-            <li key={c} role="option" aria-selected={false}
-              onPointerDown={(e) => { e.preventDefault(); onChange(c); setOpen(false); }}
-              className="flex min-h-11 cursor-pointer items-center px-4 text-sm font-semibold active:bg-accent-soft">{c}</li>
+            <li key={c}>
+              <button type="button" onClick={() => onChange(c)} aria-pressed={c === value}
+                className={`min-h-9 rounded-full border px-3 text-sm font-semibold ${c === value ? "border-primary bg-accent-soft" : "border-border bg-field"} ${typed && !c.toLowerCase().includes(typed) ? "opacity-50" : ""}`}>{c}</button>
+            </li>
           ))}
         </ul>
       )}
@@ -230,6 +230,7 @@ function WishForm({ initial, categories, submitLabel, busy, error, onSubmit }: {
 }) {
   const [f, setF] = useState(initial);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [help, setHelp] = useState(false);
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setF((p) => ({ ...p, [k]: v }));
 
   function submit(e: React.FormEvent) {
@@ -247,7 +248,7 @@ function WishForm({ initial, categories, submitLabel, busy, error, onSubmit }: {
     <form onSubmit={submit}>
       <ErrorText message={localError ?? error} />
       <Field label="商品名（必須・50文字まで）"><input name="name" className={inputClass} value={f.name} maxLength={50} required onChange={(e) => set("name", e.target.value)} /></Field>
-      <Field label="ほしい度" group>
+      <Field label={<span className="inline-flex items-center gap-2">ほしい度<button type="button" aria-label="ほしい度の目安を見る" onClick={() => setHelp(true)} className="inline-flex size-6 items-center justify-center rounded-full border border-border bg-field text-xs font-bold">？</button></span>} group>
         <div className="grid grid-cols-5 gap-1">
           {[1, 2, 3, 4, 5].map((n) => (
             <label key={n} className={`flex min-h-12 cursor-pointer items-center justify-center rounded-xl border text-sm ${f.rating === n ? "border-primary bg-accent-soft font-semibold" : "border-border bg-field"}`}>
@@ -261,15 +262,11 @@ function WishForm({ initial, categories, submitLabel, busy, error, onSubmit }: {
       <Field label="カテゴリ（任意・自由入力）" hint="入力すると、登録済みのカテゴリが候補に出ます">
         <CategoryInput value={f.category} categories={categories} onChange={(v) => set("category", v)} />
       </Field>
-      <Field label="商品ページのURL（任意）"><input name="productUrl" className={inputClass} type="url" inputMode="url" value={f.productUrl} onChange={(e) => set("productUrl", e.target.value)} /></Field>
       <Field label="画像（任意）" hint="写真を選ぶと、自動で小さくして保存します">
         <ImagePicker value={f.imageUrl} onChange={(v) => set("imageUrl", v)} />
       </Field>
       <Field label="購入予定日（任意）">
-        <div className="flex items-center gap-2">
-          <input name="plannedOn" type="date" className={inputClass} value={f.plannedOn} onChange={(e) => set("plannedOn", e.target.value)} />
-          {f.plannedOn && <button type="button" onClick={() => set("plannedOn", "")} className="min-h-11 shrink-0 rounded-full border border-border bg-field px-4 text-sm font-semibold">なしにする</button>}
-        </div>
+        <DateField name="plannedOn" value={f.plannedOn} onChange={(v) => set("plannedOn", v)} />
       </Field>
       <Field label="メモ（300文字まで）"><textarea name="memo" rows={3} className={inputClass} value={f.memo} maxLength={300} onChange={(e) => set("memo", e.target.value)} /></Field>
       <label className="mb-4 flex min-h-11 items-center gap-3">
@@ -278,13 +275,17 @@ function WishForm({ initial, categories, submitLabel, busy, error, onSubmit }: {
       </label>
       {f.purchased && (
         <Field label="購入日（任意）">
-          <div className="flex items-center gap-2">
-            <input name="purchasedOn" type="date" className={inputClass} max={todayJst()} value={f.purchasedOn} onChange={(e) => set("purchasedOn", e.target.value)} />
-            {f.purchasedOn && <button type="button" onClick={() => set("purchasedOn", "")} className="min-h-11 shrink-0 rounded-full border border-border bg-field px-4 text-sm font-semibold">なしにする</button>}
-          </div>
+          <DateField name="purchasedOn" value={f.purchasedOn} max={todayJst()} onChange={(v) => set("purchasedOn", v)} />
         </Field>
       )}
       <Button type="submit" busy={busy}>{submitLabel}</Button>
+      <Modal open={help} onClose={() => setHelp(false)} title="ほしい度の目安">
+        <ul className="flex flex-col gap-2 text-sm">
+          {[["☆1", "ちょっとほしい、あったら嬉しい"], ["☆2", "ほしいか、少し気になっている"], ["☆3", "けっこうほしい、できれば手に入れたい"], ["☆4", "かなりほしい、優先して手に入れたい"], ["☆5", "絶対ほしい！、どうしても手に入れたい！"]].map(([k, v]) => (
+            <li key={k} className="flex gap-3 rounded-xl bg-accent-soft/50 p-2"><b className="w-9 shrink-0">{k}</b><span>{v}</span></li>
+          ))}
+        </ul>
+      </Modal>
     </form>
   );
 }

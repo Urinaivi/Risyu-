@@ -133,7 +133,7 @@ function PartStage({ edit, parts, defaultItems, onChange }: { edit: { id?: strin
   const [tab, setTab] = useState<Category>(edit.category);
   const [note, setNote] = useState<string | null>(null);
   const [nat, setNat] = useState<{ w: number; h: number } | null>(null);
-  const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
+  const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null); // 基準点は絵の中心に固定
   useEffect(() => {
     if (!edit.imagePath) return;
     const im = new Image();
@@ -160,9 +160,6 @@ function PartStage({ edit, parts, defaultItems, onChange }: { edit: { id?: strin
   // 編集中のパーツを着けた状態（同じカテゴリの試着は入れ替わる）
   const worn = toggleItem({ items: tryItems.filter((id) => get(id)) }, me, get).eq;
   const layers = layerList(worn, get);
-  const meRaw: PartLite = { ...me, placement: null };
-  const getRaw = (id: string) => (id === EDIT_ID ? meRaw : byId.get(id));
-  const layersBefore = layerList(toggleItem({ items: tryItems.filter((id) => getRaw(id)) }, meRaw, getRaw).eq, getRaw);
   const toggleTry = (x: Part) => {
     setNote(null);
     if (tryItems.includes(x.id)) { setTryItems(tryItems.filter((id) => id !== x.id)); return; }
@@ -192,15 +189,7 @@ function PartStage({ edit, parts, defaultItems, onChange }: { edit: { id?: strin
   const list = parts.filter((x) => x.category === tab && x.id !== edit.id && x.imagePath);
   return (
     <div className="flex flex-col gap-3">
-      {edit.imagePath && (
-        <>
-          <p className="text-center text-xs font-bold">調整前（元の絵）</p>
-          <div className="relative mx-auto w-full max-w-[200px] overflow-hidden rounded-2xl border border-border" style={{ aspectRatio: `${CANVAS_W} / ${CANVAS_H}`, background: "linear-gradient(var(--surface), var(--accent-soft))" }}>
-            <AvatarStack layers={layersBefore} scale={200 / CANVAS_W} label="調整前" fluid matchHair={false} />
-          </div>
-          <p className="text-center text-xs font-bold">調整後（ドラッグで移動）</p>
-        </>
-      )}
+      {edit.imagePath && <p className="text-center text-xs font-bold">調整後（ドラッグで移動）</p>}
       <div ref={box} className="relative mx-auto w-full max-w-[300px] overflow-hidden rounded-2xl border border-border" style={{ aspectRatio: `${CANVAS_W} / ${CANVAS_H}`, background: "linear-gradient(var(--surface), var(--accent-soft))", touchAction: "none" }}>
         <AvatarStack layers={layers} scale={300 / CANVAS_W} label="試着プレビュー" fluid matchHair={false} />
         {edit.imagePath && (
@@ -221,8 +210,6 @@ function PartStage({ edit, parts, defaultItems, onChange }: { edit: { id?: strin
           {ctl("縦方向の倍率", rd(sy), 0.05, 4, 0.01, (v) => setScale(sx, v))}
           {ctl("X移動（px）", Math.round(ptX), -60, CANVAS_W + 60, 1, (v) => setPt(v, ptY))}
           {ctl("Y移動（px）", Math.round(ptY), -60, CANVAS_H + 60, 1, (v) => setPt(ptX, v))}
-          {ctl("基準点X（元画像px）", Math.round(ax), 0, nw, 1, (v) => setAnchor({ x: v, y: ay }))}
-          {ctl("基準点Y（元画像px）", Math.round(ay), 0, nh, 1, (v) => setAnchor({ x: ax, y: v }))}
           {ctl("角度（度）", p.rot, -180, 180, 1, (v) => set({ rot: v }))}
         </div>
         {edit.imagePath && (Math.abs(sx - 1) > 0.005 || Math.abs(sy - 1) > 0.005) && (
@@ -231,7 +218,7 @@ function PartStage({ edit, parts, defaultItems, onChange }: { edit: { id?: strin
             <button type="button" className="min-h-10 rounded-xl border border-border bg-surface font-bold" onClick={() => setScale(1, 1)}>ドットの大きさをそろえる（×1）</button>
           </div>
         )}
-        <p className="text-xs text-muted">基準点（青い点）は拡大縮小と回転の中心です。X移動・Y移動は、青い点がキャンバスのどこに来るかを表します（左上が0,0／キャンバスは{CANVAS_W}×{CANVAS_H}）。倍率を変えても青い点は動きません。</p>
+        <p className="text-xs text-muted">青い点は拡大縮小と回転の中心です（絵の中心）。X移動・Y移動は、青い点がキャンバスのどこに来るかを表します（左上が0,0／キャンバスは{CANVAS_W}×{CANVAS_H}）。倍率を変えても青い点は動きません。</p>
       </div>
       <div className="flex items-center gap-2">
         <div className="grid grid-cols-4 gap-1">
@@ -246,8 +233,8 @@ function PartStage({ edit, parts, defaultItems, onChange }: { edit: { id?: strin
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border p-2">
-        <p className="mb-1 text-sm font-bold">試着（ほかのアイテムと組み合わせる）</p>
+      <details className="rounded-2xl border border-border p-2">
+        <summary className="min-h-11 cursor-pointer text-sm font-bold leading-[2.75rem]">試着（ほかのアイテムと組み合わせる）</summary>
         <div className="mb-2 flex flex-wrap gap-1">
           <button type="button" className="min-h-9 rounded-full border border-border px-3 text-xs font-bold" onClick={() => { setTryItems(defaultItems.filter((id) => id !== edit.id)); setNote(null); }}>初期装備にする</button>
           <button type="button" className="min-h-9 rounded-full border border-border px-3 text-xs font-bold" onClick={() => { setTryItems([]); setNote(null); }}>ぜんぶ外す</button>
@@ -267,7 +254,7 @@ function PartStage({ edit, parts, defaultItems, onChange }: { edit: { id?: strin
             ))}
           </div>
         )}
-      </div>
+      </details>
     </div>
   );
 }
@@ -377,7 +364,11 @@ function ThemeBreakdown({ list }: { list: Part[] }) {
 }
 
 function Parts({ d, reload, starter = false }: TabProps & { starter?: boolean }) {
-  const [themeSel, setTheme] = useState(d.themes[0]?.id ?? "");
+  const [themeSel, setThemeRaw] = useState(() => {
+    const saved = typeof document === "undefined" ? "" : (document.cookie.match(/(?:^|; )gacha_admin_theme=([^;]*)/)?.[1] ?? "");
+    return d.themes.some((t) => t.id === decodeURIComponent(saved)) ? decodeURIComponent(saved) : d.themes[0]?.id ?? "";
+  });
+  const setTheme = (id: string) => { setThemeRaw(id); document.cookie = `gacha_admin_theme=${encodeURIComponent(id)}; path=/; max-age=31536000; samesite=lax`; };
   const theme = starter ? "starter" : themeSel;
   const [edit, setEdit] = useState<Partial<Part> | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -419,7 +410,6 @@ function Parts({ d, reload, starter = false }: TabProps & { starter?: boolean })
         {edit && (
           <div className="flex flex-col gap-3">
             <Field label="パーツ名"><input className={inputClass} maxLength={40} value={edit.name ?? ""} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
-            <Field label="説明（任意）"><input className={inputClass} maxLength={200} value={edit.description ?? ""} onChange={(e) => setEdit({ ...edit, description: e.target.value })} /></Field>
             <div className="grid grid-cols-2 gap-2">
               <Field label="カテゴリ"><select className={inputClass} value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value as Category })}>{Object.entries(CATEGORY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
               {!starter && <Field label="レアリティ"><select className={inputClass} value={edit.rarity} onChange={(e) => setEdit({ ...edit, rarity: e.target.value as Rarity })}>{RARITIES.map((r) => <option key={r}>{r}</option>)}</select></Field>}

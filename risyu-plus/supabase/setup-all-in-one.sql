@@ -1510,4 +1510,23 @@ select v.id, v.label, v.kind, v.sort_order
 on conflict (id) do nothing;
 insert into app_internal.migrations (version, name, checksum) values ('20261217000400', '20261217000400_gacha_quest_kinds.sql', '28d6f872cb807894471e9dd336900cce950fd423d1416ef7bc4341ab2a9ab032');
 
+-- ===== 20261219000100_letters_body_optional.sql =====
+-- お便りの本文を任意にする（空でも送れる）
+alter table public.letters drop constraint if exists letters_body_check;
+alter table public.letters add constraint letters_body_check check (char_length(btrim(body)) <= 1000);
+insert into app_internal.migrations (version, name, checksum) values ('20261219000100', '20261219000100_letters_body_optional.sql', '708ba6c5b9ee97e1a7998ac00a9292939cdaabb47b76ff17a773ac82e4aa5666');
+
+-- ===== 20261219000200_period_day_details.sql =====
+-- 生理の日ごとの詳細（量・イライラ度・体調）。生理の期間は period_records のまま、その日の中身だけを持つ
+create table public.period_day_details (
+  day          date primary key check (day between date '2000-01-01' and date '2100-12-31'),
+  flow         text check (flow is null or flow in ('heavy', 'normal', 'light')),
+  irritability smallint check (irritability is null or irritability between 0 and 100),
+  symptoms     text[] not null default '{}' check (symptoms <@ array['headache', 'cramps', 'backache', 'tired']::text[]),
+  updated_by   uuid not null references public.users (id),
+  updated_at   timestamptz not null default now()
+);
+alter table public.period_day_details enable row level security;
+insert into app_internal.migrations (version, name, checksum) values ('20261219000200', '20261219000200_period_day_details.sql', '28ab870057512694f8e7f6ee10c39b2685b7a3166890a9d1c2c5eadd37857a64');
+
 commit;

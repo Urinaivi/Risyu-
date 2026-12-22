@@ -21,7 +21,7 @@ describe("お便りの送信と閲覧権限", () => {
     const b = await send("me", { type: "request", title: "管理者のメモ" });
     expect(b.status).toBe(201);
     fromAdmin = b.body.letter.id;
-    for (const o of [{ type: "x" }, { title: "  " }, { title: "あ".repeat(51) }, { body: "" }, { body: "あ".repeat(1001) }, { title: "a\u0000b" }])
+    for (const o of [{ type: "x" }, { title: "  " }, { title: "あ".repeat(51) }, { body: "あ".repeat(1001) }, { title: "a\u0000b" }])
       expect((await send("partner", o)).status, JSON.stringify(o)).toBe(400);
     expect((await h.call(h.partner, "POST", "/api/letters", { type: "other", title: "x", body: "y" }, { csrf: null })).status).toBe(403);
     expect((await h.call(h.partner, "GET", "/api/letters", undefined, { noCookie: true })).status).toBe(401);
@@ -183,5 +183,11 @@ describe("マイページ：プロフィール・パスワード・表示設定"
     // 管理者の変更は、管理者自身のパスワードを使う（相手のものは変えられない）
     expect((await h.call(h.me, "PATCH", "/api/me/password", { currentPassword: "N3w#Passw0rd-zz", newPassword: "Another#Pass-12345" })).status).toBe(403);
     expect((await login("りな", PW_ADMIN)).status).toBe(200);
+  });
+});
+
+describe("本文は任意", () => {
+  it("空でも送れる", async () => {
+    expect((await send("partner", { body: "" })).status).toBe(201);
   });
 });

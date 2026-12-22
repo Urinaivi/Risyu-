@@ -112,8 +112,8 @@ export function NewLetter() {
             </div>
           </Field>
           <Field label="題名（50文字まで）"><input name="title" className={inputClass} value={title} maxLength={50} required onChange={(e) => setTitle(e.target.value)} /></Field>
-          <Field label="本文（1000文字まで）" hint={`${Array.from(body).length} / 1000 文字`}>
-            <textarea name="body" rows={7} className={inputClass} value={body} maxLength={1000} required onChange={(e) => setBody(e.target.value)} />
+          <Field label="本文（任意・1000文字まで）" hint={`${Array.from(body).length} / 1000 文字`}>
+            <textarea name="body" rows={7} className={inputClass} value={body} maxLength={1000} onChange={(e) => setBody(e.target.value)} />
           </Field>
           <p className="mb-3 text-xs text-muted">パスワードなどの大事な情報は書かないでください。送ったあとも、解決される前なら編集できます（前の内容は履歴に残ります）。</p>
           <Button type="submit" busy={busy}>送る</Button>
@@ -152,8 +152,8 @@ function EditForm({ letter, onDone }: { letter: Letter; onDone: (l: Letter) => v
         </div>
       </Field>
       <Field label="題名（50文字まで）"><input name="title" className={inputClass} value={title} maxLength={50} required onChange={(e) => setTitle(e.target.value)} /></Field>
-      <Field label="本文（1000文字まで）" hint={`${Array.from(body).length} / 1000 文字`}>
-        <textarea name="body" rows={7} className={inputClass} value={body} maxLength={1000} required onChange={(e) => setBody(e.target.value)} />
+      <Field label="本文（任意・1000文字まで）" hint={`${Array.from(body).length} / 1000 文字`}>
+        <textarea name="body" rows={7} className={inputClass} value={body} maxLength={1000} onChange={(e) => setBody(e.target.value)} />
       </Field>
       <p className="mb-3 text-xs text-muted">直す前の内容は、履歴として残ります。管理者には「修正されました」と通知されます。</p>
       <Button type="submit" busy={busy}>保存する</Button>
@@ -224,7 +224,7 @@ export function LetterDetail({ id }: { id: string }) {
         </div>
         <h1 className="break-words text-lg font-semibold">{letter.title}</h1>
         <p className="mb-3 text-xs text-muted"><Who name={letter.senderName} size="xs" />・{fmt(letter.createdAt)}</p>
-        <p className="whitespace-pre-wrap break-words rounded-xl bg-field p-3 text-sm">{letter.body}</p>
+        {letter.body && <p className="whitespace-pre-wrap break-words rounded-xl bg-field p-3 text-sm">{letter.body}</p>}
         <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs text-muted">
           <dt>確認</dt><dd>{letter.readAt ? fmt(letter.readAt) : "まだ確認されていません"}</dd>
           {letter.resolvedAt && <><dt>解決</dt><dd>{fmt(letter.resolvedAt)}（{letter.resolvedByName}）</dd></>}

@@ -64,7 +64,7 @@ export async function getHome(user: AuthUser) {
     points: {
       requests: pointsInbox.requests.length, notices: pointsInbox.notices.filter((n) => n.kind === "approved").length,
       balance: pointsHome.points, streak: pointsHome.streak, todayCleared: pointsHome.todayCleared, hasGoal: pointsHome.goal !== null,
-      partner: pointsHome.partner ? { nickname: pointsHome.partner.nickname, streak: pointsHome.partner.streak, todayCleared: pointsHome.partner.todayCleared } : null,
+      partner: pointsHome.partner ? { nickname: pointsHome.partner.nickname, streak: pointsHome.partner.streak, todayCleared: pointsHome.partner.todayCleared, goal: pointsHome.partner.goal } : null,
     },
   };
 }
