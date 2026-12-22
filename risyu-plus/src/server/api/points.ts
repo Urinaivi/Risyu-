@@ -2,7 +2,7 @@ import { z } from "zod";
 import {
   adminOverview, adminClears, approveProposal, createCatalogItem, deleteCatalogItem, rejectProposal, updateCatalogItem,
 } from "../points/admin";
-import { adminSetClear, getHome, getLedger, setGoal, setTodayClear } from "../points/service";
+import { adminSetClear, getHome, getLedger, getWeekBonus, setGoal, setTodayClear, setWeekBonus, setWeekClear } from "../points/service";
 import {
   approveRequest, cancelTicket, createProposal, exchange, getInbox, getTicket, listCatalog, listTickets, readNotice,
   requestUse, withdrawRequest,
@@ -40,6 +40,21 @@ export const pointsGoalHandler = api(async (req) => {
   const b = await readJson(req, z.object({ dailyLimit: limit("1日の上限"), weeklyLimit: limit("1週間の上限") }));
   await setGoal(s.user, b);
   return json(await homeWithInbox(s.user), 201);
+});
+export const pointsWeekClearHandler = api(async (req) => {
+  const s = await requireSession(req, { write: true });
+  const b = await readJson(req, z.object({ weekStart: z.string({ error: "週を選んでください" }), cleared: z.boolean({ error: "クリアか取り消しかを指定してください" }) }));
+  await setWeekClear(s.user, b.weekStart, b.cleared);
+  return json(await homeWithInbox(s.user));
+});
+export const pointsWeekBonusHandler = api(async (req) => {
+  const s = await requireSession(req, { write: true, pointsAdmin: true });
+  const b = await readJson(req, z.object({ points: z.number({ error: "ポイントは数字で入力してください" }).int("ポイントは整数で入力してください").min(0, "0以上にしてください").max(100000, "大きすぎます") }));
+  return json({ weekBonus: await setWeekBonus(s.user, b.points) });
+});
+export const pointsWeekBonusGetHandler = api(async (req) => {
+  await requireSession(req, { pointsAdmin: true });
+  return json({ weekBonus: await getWeekBonus() });
 });
 export const pointsClearHandler = api(async (req) => {
   const s = await requireSession(req, { write: true });

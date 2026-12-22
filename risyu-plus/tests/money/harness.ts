@@ -107,6 +107,8 @@ export async function bootstrap(): Promise<Harness> {
     if (path === "/api/points/ledger") return points.pointsLedgerHandler;
     if (path === "/api/points/goal") return points.pointsGoalHandler;
     if (path === "/api/points/clear") return points.pointsClearHandler;
+    if (path === "/api/points/week-clear") return points.pointsWeekClearHandler;
+    if (path === "/api/points/admin/week-bonus") return method === "GET" ? points.pointsWeekBonusGetHandler : points.pointsWeekBonusHandler;
     if (path === "/api/push/config") return push.pushConfigHandler;
     if (path === "/api/push/subscribe") return push.pushSubscribeHandler;
     if (path === "/api/push/unsubscribe") return push.pushUnsubscribeHandler;

@@ -47,8 +47,9 @@ describe("クエストの一覧と、毎日3個のランダム選択", () => {
     const claim = () => h.call(h.me, "POST", "/api/gacha/quests/claim", { quest: c.body.id });
     expect((await claim()).status).toBe(409);
     expect((await h.call(h.me, "POST", "/api/gacha/quests/claim", { quest: "points" })).status).toBe(404);   // 今日の一覧にないもの
-    const cat = (await h.q(`select id from public.payments limit 1`)).length;
-    expect(cat).toBe(0);
+    // お金の記録（立て替え・ガソリン代などの新しい記録）も、条件を満たしたことになる
+    await h.q(`insert into public.debts (title, paid_by, debtor_id, total_paid, amount, occurred_on, source, created_by) values ('ごはん', $1, $2, 2000, 1000, current_date, 'manual', $1)`, [h.me.id, h.partner.id]);
+    expect((await claim()).status).toBe(200);
     expect((await h.call(h.me, "DELETE", `/api/gacha/admin/quests/${c.body.id}`, {})).status).toBe(200);
     expect((await h.call(h.me, "DELETE", `/api/gacha/admin/quests/${c.body.id}`, {})).status).toBe(404);
   });
@@ -93,7 +94,7 @@ describe("新しいクエスト条件（なでる・ほしい登録・お着替�
   });
   it("未支払いを払う：未支払いが無い人には出ない。ある人には出て、払うと達成", async () => {
     await setDay();
-    await h.q(`delete from public.payments`); await h.q(`delete from public.debts`);
+    await h.q(`delete from public.payments`); await h.q(`update public.debts set deleted_at = now(), deleted_by = created_by where deleted_at is null`);
     const ids = async (u: any) => ((await h.call(u, "GET", "/api/gacha/home")).body.quests as any[]).map((q) => q.id);
     expect(await ids(h.me)).not.toContain("unpaid");
     expect(await ids(h.partner)).not.toContain("unpaid");

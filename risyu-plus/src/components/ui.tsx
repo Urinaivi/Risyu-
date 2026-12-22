@@ -59,7 +59,7 @@ export function ErrorText({ message }: { message: string | null }) {
 export function Shell({ children }: { children: ReactNode }) {
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-4 px-4 py-8">
-      <h1 className="flex justify-center"><img src="/favicon.png" alt="Risyu+" width={96} height={96} className="h-24 w-24 object-contain" /></h1>
+      <h1 className="flex justify-center"><img src="/logo.png" alt="Risyu+" width={240} height={79} className="h-auto w-60 max-w-full object-contain" /></h1>
       {children}
     </main>
   );

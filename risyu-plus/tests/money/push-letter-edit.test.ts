@@ -229,7 +229,7 @@ describe("相手がログインした通知", () => {
       headers: { host: "app.test", origin: "http://app.test", "content-type": "application/json", "x-real-ip": "10.0.0.7" },
       body: JSON.stringify({ nickname: nick, password: pw }),
     }));
-  it("ログインすると相手に通知。6時間は重ねて通知しない。失敗したログインでは通知しない", async () => {
+  it("ログインすると相手に通知。1時間は重ねて通知しない。失敗したログインでは通知しない", async () => {
     sent.length = 0;
     expect((await login("かれ", "wrong-password-xx")).status).toBe(401);
     expect(sent).toHaveLength(0);
@@ -239,7 +239,7 @@ describe("相手がログインした通知", () => {
     expect(to(EP("admin1"))[0].msg.body).toContain("かれ");
     expect((await login("かれ", PW_MEMBER)).status).toBe(200);
     expect(to(EP("admin1"))).toHaveLength(1); // 増えない
-    await h.q("update public.user_settings set login_notified_at = now() - interval '7 hours' where user_id=$1", [h.partner.id]);
+    await h.q("update public.user_settings set login_notified_at = now() - interval '2 hours' where user_id=$1", [h.partner.id]);
     await login("かれ", PW_MEMBER);
     expect(to(EP("admin1"))).toHaveLength(2);
   });

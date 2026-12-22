@@ -149,7 +149,7 @@ export const QUEST_KINDS: { kind: QuestKind; label: string }[] = [
   { kind: "points", label: "今日のポイカツをクリアする" },
   { kind: "draw", label: "ガチャを1回以上引く" },
   { kind: "write", label: "お手紙かメモを1件書く" },
-  { kind: "money", label: "お金の支払いを1件記録する" },
+  { kind: "money", label: "お金の記録を1件つける" },
   { kind: "stroke", label: `自分のアバターをなでる（${STROKE_QUEST_TARGET}回）` },
   { kind: "wish", label: "ほしいものを1個登録する" },
   { kind: "dress", label: "お着替えする（着せ替えを保存）" },
@@ -162,7 +162,7 @@ const DEFAULT_QUEST_DEFS: { id: string; label: string; kind: QuestKind }[] = [
   { id: "points", label: "今日のポイカツをクリアする", kind: "points" },
   { id: "draw", label: "ガチャを1回以上引く", kind: "draw" },
   { id: "write", label: "お手紙かメモを1件書く", kind: "write" },
-  { id: "money", label: "お金の支払いを1件記録する", kind: "money" },
+  { id: "money", label: "お金の記録を1件つける", kind: "money" },
   { id: "stroke", label: "自分のアバターをなでる", kind: "stroke" },
   { id: "wish", label: "ほしいものを1個登録する", kind: "wish" },
   { id: "dress", label: "お着替えする", kind: "dress" },
@@ -190,7 +190,8 @@ async function questDone(q: Pick<Tx, "query">, userId: string, kind: QuestKind, 
   if (kind === "unpaid")   // 自分が債務者の支払いを、今日記録した
     return (await q.query(`select 1 from public.payments p join public.debts d on d.id = p.debt_id where d.debtor_id=$1 and p.created_by=$1 and p.voided_at is null and ${DAY_JST("p.created_at")}=$2 limit 1`, [userId, today])).length > 0;
   if (kind === "money")
-    return (await q.query(`select 1 from public.payments where created_by=$1 and ${DAY_JST("created_at")}=$2 limit 1`, [userId, today])).length > 0;
+    return (await q.query(`select 1 from public.payments where created_by=$1 and ${DAY_JST("created_at")}=$2 limit 1`, [userId, today])).length > 0 ||
+      (await q.query(`select 1 from public.debts where created_by=$1 and ${DAY_JST("created_at")}=$2 limit 1`, [userId, today])).length > 0;   // 立て替え・ガソリン代などの記録も含む
   return (
     (await q.query(`select 1 from public.letters where sender_id=$1 and ${DAY_JST("created_at")}=$2 limit 1`, [userId, today])).length > 0 ||
     (await q.query(`select 1 from public.calendar_memos where created_by=$1 and ${DAY_JST("created_at")}=$2 limit 1`, [userId, today])).length > 0

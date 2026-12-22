@@ -13,6 +13,7 @@ type Home = {
   today: string; weekStart: string; goal: { dailyLimit: number | null; weeklyLimit: number | null } | null;
   todayCleared: boolean; streak: number; points: number; nextAward: number; week: Day[];
   partner: { id: string; nickname: string; streak: number; todayCleared: boolean; hasGoal: boolean; goal: { dailyLimit: number | null; weeklyLimit: number | null } | null; points: number } | null;
+  weekBonus: number; weekChecks: { weekStart: string; weekEnd: string; goal: { dailyLimit: number | null; weeklyLimit: number | null }; cleared: boolean | null }[];
   isAdmin: boolean; inbox: Inbox;
 };
 type LedgerItem = { id: string; kind: "earn" | "adjust" | "spend" | "refund"; amount: number; balanceAfter: number; forDate: string | null; note: string; createdAt: string };
@@ -70,7 +71,7 @@ function GoalForm({ onSaved }: { onSaved: (h: Home) => void }) {
     const num = (s: string) => { const t = s.replace(/[,\s]/g, "").replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)); return t === "" ? null : /^\d{1,9}$/.test(t) ? Number(t) : NaN; };
     const d = num(daily), w = num(weekly);
     if (Number.isNaN(d) || Number.isNaN(w)) { setError("金額は数字（円）で入力してください"); return; }
-    if (d === null && w === null) { setError("1日か1週間の上限を、どちらか入力してください"); return; }
+    if (d === null || w === null) { setError("1日の上限と、1週間の上限の、両方を入力してください"); return; }
     setBusy(true); setError(null);
     const r = await callApi<Home>("POST", "/api/points/goal", { dailyLimit: d, weeklyLimit: w });
     setBusy(false);
@@ -80,9 +81,9 @@ function GoalForm({ onSaved }: { onSaved: (h: Home) => void }) {
     <form onSubmit={save}>
       <p className="mb-3 text-sm">今週の節約目標を決めましょう。<b>一度決めると、今週は変えられません。</b></p>
       <ErrorText message={error} />
-      <Field label="1日の支出の上限（円）"><input name="dailyLimit" inputMode="numeric" className={inputClass} value={daily} placeholder="例：1000" onChange={(e) => setDaily(e.target.value)} /></Field>
-      <Field label="1週間の支出の上限（円）"><input name="weeklyLimit" inputMode="numeric" className={inputClass} value={weekly} placeholder="例：7000" onChange={(e) => setWeekly(e.target.value)} /></Field>
-      <p className="mb-3 text-xs text-muted">どちらか片方だけでも決められます。</p>
+      <Field label="1日の支出の上限（円）・必須"><input name="dailyLimit" inputMode="numeric" className={inputClass} value={daily} placeholder="例：1000" onChange={(e) => setDaily(e.target.value)} /></Field>
+      <Field label="1週間の支出の上限（円）・必須"><input name="weeklyLimit" inputMode="numeric" className={inputClass} value={weekly} placeholder="例：7000" onChange={(e) => setWeekly(e.target.value)} /></Field>
+      <p className="mb-3 text-xs text-muted">1日と1週間の、両方が必要です。週が終わったら、1週間の目標をクリアできたか確認して、クリアなら週間ボーナスがもらえます。</p>
       <Button type="submit" busy={busy}>この目標で始める</Button>
     </form>
   );
@@ -113,6 +114,18 @@ export function PointsHome() {
     setHome(r.data);
     const diff = r.data.points - before;
     setMsg(cleared ? `クリア！ ${pt(diff)}を獲得しました🎉` : `クリアを取り消しました（${pt(Math.abs(diff))}を戻しました）`);
+  }
+
+  async function weekClear(weekStart: string, cleared: boolean) {
+    if (busy || !home) return;
+    setBusy(true); setError(null); setMsg(null);
+    const before = home.points;
+    const r = await callApi<Home>("POST", "/api/points/week-clear", { weekStart, cleared });
+    setBusy(false);
+    if (!r.ok) { setError(r.message); return; }
+    setHome(r.data);
+    const diff = r.data.points - before;
+    setMsg(cleared ? `週間目標クリア！ ${pt(diff)}を獲得しました🎉` : `週間目標のクリアを取り消しました（${pt(Math.abs(diff))}を戻しました）`);
   }
 
   if (!home) return <div className="flex flex-col gap-4"><ErrorText message={error} />{!error && <p className="text-sm text-muted">読み込み中…</p>}</div>;
@@ -172,6 +185,28 @@ export function PointsHome() {
           ))}
         </ol>
       </Card>
+
+      {home.weekChecks.length > 0 && (
+        <Card title="1週間の目標の確認">
+          <p className="mb-3 text-xs text-muted">週が終わったら、1週間の目標をクリアできたか確認します。クリアなら <b>{pt(home.weekBonus)}</b> がもらえます。</p>
+          <ul className="flex flex-col gap-3">
+            {home.weekChecks.map((w) => (
+              <li key={w.weekStart} className="rounded-2xl border border-border bg-field p-3 text-sm">
+                <p className="font-bold">{md(w.weekStart)}〜{md(w.weekEnd)}の週</p>
+                <p className="mb-2 text-xs text-muted">{w.goal.weeklyLimit !== null ? `1週間 ${formatYen(w.goal.weeklyLimit)}以内` : ""}</p>
+                {w.cleared === true ? (
+                  <div className="flex items-center justify-between gap-2"><span className="font-bold">クリア済み ✓</span><Button type="button" variant="ghost" busy={busy} onClick={() => weekClear(w.weekStart, false)}>取り消し</Button></div>
+                ) : (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted">{w.cleared === false ? "取り消し済み" : "まだ確認していません"}</span>
+                    <Button type="button" busy={busy} onClick={() => weekClear(w.weekStart, true)}>クリアした！</Button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       <Button type="button" onClick={() => setTickets(true)}>🎁 ご褒美券</Button>
       {home.isAdmin && (

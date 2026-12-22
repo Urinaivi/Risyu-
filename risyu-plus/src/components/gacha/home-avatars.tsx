@@ -36,14 +36,14 @@ export function Stage({ me, partner, tier, scale: wantScale, sad = false, onStro
     ro.observe(el); setWidth(el.clientWidth);
     return () => ro.disconnect();
   }, []);
-  const GAP = 16;
+  const GAP = 6;
   const scale = partner ? Math.min(wantScale, Math.max(0.8, (width - GAP * 2) / (2 * BODY_W))) : wantScale;
   const bw = BODY_W * scale;
   const minSep = Math.min(0.95, (bw + GAP) / Math.max(1, width - bw));   // 二人の間に必ず空ける距離（0〜1）
   const [cueMe, setCueMe] = useState<Cue>();
   const [cueP, setCueP] = useState<Cue>();
-  const a = useActor({ tier, screen: "home", startX: 0.9, startFace: -1, roam, cue: cueMe, onStrokes, sad, bound: () => [partner ? Math.min(1, b.xNow() + minSep) : 0, 1] });
-  const b = useActor({ tier, screen: "home", startX: 0.1, startFace: 1, roam, cue: cueP, bound: () => [0, Math.max(0, a.xNow() - minSep)] });
+  const a = useActor({ tier, screen: "home", startX: Math.min(1, 0.5 + minSep / 2), startFace: -1, roam, cue: cueMe, onStrokes, sad, bound: () => [partner ? Math.min(1, b.xNow() + minSep) : 0, 1] });
+  const b = useActor({ tier, screen: "home", startX: Math.max(0, 0.5 - minSep / 2), startFace: 1, roam, cue: cueP, bound: () => [0, Math.max(0, a.xNow() - minSep)] });
   // 立ち止まっているときは、お互いに向かい合う（右にいる人は左向き、左にいる人は右向き）
   const minSepRef = useRef(minSep);
   useEffect(() => { minSepRef.current = minSep; });

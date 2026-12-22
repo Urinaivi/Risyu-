@@ -15,8 +15,8 @@ export const RARITY_STYLE: Record<Rarity, { label: string; box: string; text: st
   N: { label: "N", box: "bg-surface border-border", text: "text-muted" },
   R: { label: "R", box: "bg-sky-50 border-sky-300 dark:bg-sky-950", text: "text-sky-600" },
   SR: { label: "SR", box: "bg-fuchsia-50 border-fuchsia-300 gacha-glow dark:bg-fuchsia-950", text: "text-fuchsia-600" },
-  SSR: { label: "SSR", box: "bg-amber-50 border-amber-400 gacha-glow gacha-rainbow dark:bg-amber-950", text: "text-amber-600" },
-  SECRET: { label: "SECRET", box: "bg-violet-100 border-violet-500 gacha-glow gacha-rainbow dark:bg-violet-950", text: "text-violet-600" },
+  SSR: { label: "SSR", box: "bg-amber-50 border-amber-400 gacha-glow dark:bg-amber-950", text: "text-amber-600" },
+  SECRET: { label: "SECRET", box: "bg-violet-100 border-violet-500 gacha-glow dark:bg-violet-950", text: "text-violet-600" },
 };
 
 export function remaining(endsAt: string | null): string {

@@ -28,10 +28,11 @@ export async function callApi<T = Record<string, unknown>>(
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/api/auth/")) window.location.replace("/login");
+      if (method !== "GET" && res.status !== 401) void import("@/lib/sfx").then((m) => m.playSfx("error")).catch(() => {});
       return { ok: false, status: res.status, message: data?.error?.message ?? "うまく処理できませんでした" };
     }
     if (typeof data?.csrfToken === "string") csrfToken = data.csrfToken;
-    if (method !== "GET") void import("@/lib/sfx").then((m) => m.playSfx("ok")).catch(() => {});
+    if (method !== "GET") void import("@/lib/sfx").then((m) => { const k = m.sfxForApi(method, path); if (k) m.playSfx(k); }).catch(() => {});
     return { ok: true, data: data as T };
   } catch {
     return { ok: false, status: 0, message: "通信できませんでした。電波の状態を確認して、もう一度お試しください" };

@@ -39,6 +39,7 @@ export const TABLES: TableDef[] = [
   { name: "points_proposals", modes: BOTH },
   { name: "points_weekly_goals", modes: BOTH },
   { name: "points_daily_clears", modes: BOTH },
+  { name: "points_week_clears", modes: BOTH },
   { name: "points_tickets", modes: BOTH },
   { name: "points_ticket_requests", modes: BOTH },
   { name: "points_notices", modes: BOTH },

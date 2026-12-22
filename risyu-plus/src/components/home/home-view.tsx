@@ -7,7 +7,6 @@ import { Avatar, Who, usePeople } from "@/components/people";
 import { ErrorText } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
 import { DISCLAIMER } from "@/lib/cycle-calc";
-import { weekday } from "@/lib/date";
 import { formatYen } from "@/lib/money-calc";
 
 type Wish = { id: string; name: string; rating: number; category: string | null };
@@ -32,7 +31,6 @@ type Home = {
   };
 };
 
-const WEEK = ["日", "月", "火", "水", "木", "金", "土"];
 const md = (s: string) => `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}`;
 const stars = (n: number) => "★".repeat(n) + "☆".repeat(5 - n);
 

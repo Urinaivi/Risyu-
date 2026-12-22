@@ -155,14 +155,14 @@ export async function notifyAdmins(exceptId: string, category: Category, message
 
 export const MONEY_MESSAGE = (what: string): PushMessage => ({ title: "Risyu+", body: what, url: "/money", tag: "money" });
 
-/** ログインの通知は、同じ人につき6時間に1回まで */
+/** ログインの通知は、同じ人につき1時間に1回まで */
 export async function notifyLogin(user: { id: string; nickname: string }): Promise<void> {
   try {
     const rows = await query(
       `insert into public.user_settings (user_id, login_notified_at) values ($1, now())
        on conflict (user_id) do update set login_notified_at = now()
          where public.user_settings.login_notified_at is null
-            or public.user_settings.login_notified_at < now() - interval '6 hours'
+            or public.user_settings.login_notified_at < now() - interval '1 hour'
        returning user_id`,
       [user.id],
     );

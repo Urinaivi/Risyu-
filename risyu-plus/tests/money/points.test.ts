@@ -38,7 +38,7 @@ describe("週間目標", () => {
     expect(r.status).toBe(409);
     expect(r.body.error.message).toContain("目標");
   });
-  it("入力の検証：どちらかの上限が必要。0・負・小数・文字は不可", async () => {
+  it("入力の検証：両方の上限が必要。0・負・小数・文字は不可", async () => {
     for (const b of [{}, { dailyLimit: null, weeklyLimit: null }, { dailyLimit: 0 }, { dailyLimit: -5 }, { weeklyLimit: 1.5 }, { dailyLimit: "abc" }, { dailyLimit: 1e12 }])
       expect((await goal("me", b)).status, JSON.stringify(b)).toBe(400);
     expect((await h.call(h.me, "POST", "/api/points/goal", { dailyLimit: 1000 }, { csrf: null })).status).toBe(403);
@@ -47,13 +47,13 @@ describe("週間目標", () => {
     const r = await goal("me", { dailyLimit: 1000, weeklyLimit: 7000 });
     expect(r.status).toBe(201);
     expect(r.body.goal).toEqual({ dailyLimit: 1000, weeklyLimit: 7000 });
-    const again = await goal("me", { dailyLimit: 500 });
+    const again = await goal("me", { dailyLimit: 500, weeklyLimit: 3000 });
     expect(again.status).toBe(409);
     expect(again.body.error.message).toContain("週の途中");
     await expect(h.q("update public.points_weekly_goals set daily_limit = 1 where user_id = $1", [h.me.id])).rejects.toThrow();
     await expect(h.q("delete from public.points_weekly_goals where user_id = $1", [h.me.id])).rejects.toThrow();
     await expect(h.q("insert into public.points_weekly_goals (user_id, week_start, daily_limit) values ($1, '2026-12-09', 1)", [h.me.id])).rejects.toThrow(); // 水曜日は不可
-    await setGoal(ME, { dailyLimit: 800, weeklyLimit: null }, new Date(Date.now() + 7 * 86_400_000)); // 来週分
+    await setGoal(ME, { dailyLimit: 800, weeklyLimit: 5000 }, new Date(Date.now() + 7 * 86_400_000)); // 来週分
     expect((await home("me")).body.goal).toEqual({ dailyLimit: 1000, weeklyLimit: 7000 }); // 今週のまま
     await expect(h.q("update public.points_weekly_goals set daily_limit = 1")).rejects.toThrow();
   });
@@ -96,7 +96,7 @@ describe("クリアとポイント", () => {
   it("残高を直接変える口はない（APIにも無い）", async () => {
     // ポイントを足したり決めたりするAPIは存在しない（あるのは 目標・クリア・履歴の閲覧・ホーム だけ）
     const dirs = readdirSync(join(process.cwd(), "src/app/api/points")).sort();
-    expect(dirs).toEqual(["admin", "catalog", "clear", "goal", "home", "ledger", "notices", "proposals", "requests", "tickets"]); // 残高を直接動かすものは無い
+    expect(dirs).toEqual(["admin", "catalog", "clear", "goal", "home", "ledger", "notices", "proposals", "requests", "tickets", "week-clear"]); // 残高を直接動かすものは無い
     expect((await clear("partner")).status).toBe(409); // 目標なし
     expect(await total(h.partner.id)).toBe(0);
   });

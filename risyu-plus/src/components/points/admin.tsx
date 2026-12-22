@@ -212,6 +212,37 @@ function ClearsTab({ say }: { say: (m: string) => void }) {
   );
 }
 
+function BonusSetting({ say }: { say: (m: string | null) => void }) {
+  const [v, setV] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void callApi<{ weekBonus: number }>("GET", "/api/points/admin/week-bonus").then((r) => { if (alive && r.ok) setV(String(r.data.weekBonus)); });
+    return () => { alive = false; };
+  }, []);
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    const n = num(v);
+    if (!Number.isFinite(n)) { setError("ポイントは数字で入力してください"); return; }
+    setBusy(true); setError(null);
+    const r = await callApi<{ weekBonus: number }>("PUT", "/api/points/admin/week-bonus", { points: n });
+    setBusy(false);
+    if (r.ok) say(`週間ボーナスを ${pt(r.data.weekBonus)} にしました（これから付く分から変わります）`); else setError(r.message);
+  }
+  return (
+    <Card title="週間ボーナスのポイント">
+      <form onSubmit={save} className="flex flex-col gap-3" noValidate>
+        <p className="text-xs text-muted">1週間の目標をクリアしたときに付くポイントです。すでに付いた分は変わりません。</p>
+        <ErrorText message={error} />
+        <Field label="ポイント"><input name="weekBonus" inputMode="numeric" className={inputClass} value={v} onChange={(e) => setV(e.target.value)} /></Field>
+        <Button type="submit" busy={busy}>保存する</Button>
+      </form>
+    </Card>
+  );
+}
+
 export function PointsAdmin() {
   const [tab, setTab] = useState<"catalog" | "clears">("catalog");
   const [data, setData] = useState<Overview | null>(null);
@@ -239,6 +270,7 @@ export function PointsAdmin() {
       {error && !data && <ErrorText message={error} />}
       {tab === "catalog" && data && <CatalogTab data={data} reload={load} say={setMsg} />}
       {tab === "clears" && <ClearsTab say={setMsg} />}
+      {tab === "clears" && <BonusSetting say={setMsg} />}
       {!data && !error && tab === "catalog" && <p className="text-sm text-muted">読み込み中…</p>}
     </div>
   );

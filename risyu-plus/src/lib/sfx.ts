@@ -1,6 +1,18 @@
 "use client";
 /** 効果音：音声ファイルを使わず、ブラウザで合成（Web Audio）。オン/オフは Cookie に保存（端末ごと） */
-export type Sfx = "tap" | "ok" | "coin" | "draw" | "rare" | "ssr" | "secret" | "error";
+export type Sfx = "tap" | "ok" | "coin" | "draw" | "rare" | "ssr" | "secret" | "error"
+  | "pop" | "chime" | "sparkle" | "heart" | "fanfare" | "whoosh" | "cancel" | "wood";
+/** ボタンを押したときの音の種類（マイページで選べる） */
+export type TapStyle = "pon" | "pico" | "kira" | "koto" | "off";
+export const TAP_STYLES: { key: TapStyle; label: string; sfx: Sfx | null }[] = [
+  { key: "pon", label: "ぽん", sfx: "tap" }, { key: "pico", label: "ぴこ", sfx: "pop" },
+  { key: "kira", label: "きらっ", sfx: "sparkle" }, { key: "koto", label: "コトッ", sfx: "wood" }, { key: "off", label: "ボタン音なし", sfx: null },
+];
+export const SFX_LIST: { key: Sfx; label: string }[] = [
+  { key: "ok", label: "保存できた" }, { key: "coin", label: "コイン・ポイント" }, { key: "heart", label: "ハート" }, { key: "chime", label: "チャイム" },
+  { key: "sparkle", label: "きらきら" }, { key: "pop", label: "ぴこ" }, { key: "whoosh", label: "しゅっ（送信）" }, { key: "cancel", label: "取り消し・削除" },
+  { key: "error", label: "エラー" }, { key: "draw", label: "ガチャ" }, { key: "rare", label: "SR" }, { key: "ssr", label: "SSR" }, { key: "secret", label: "SECRET" }, { key: "fanfare", label: "ファンファーレ" },
+];
 
 const COOKIE = "risyu_sfx";
 let ctx: AudioContext | null = null;
@@ -45,6 +57,14 @@ const SEQ: Record<Sfx, [number, number, number, number?, OscillatorType?][]> = {
   ssr: [[523, 0, 0.12], [659, 0.1, 0.12], [784, 0.2, 0.12], [1047, 0.3, 0.12], [1319, 0.4, 0.4, 0.14, "triangle"]],
   secret: [[523, 0, 0.12], [659, 0.1, 0.12], [784, 0.2, 0.12], [1047, 0.3, 0.12], [1319, 0.4, 0.15], [1568, 0.5, 0.15], [2093, 0.6, 0.7, 0.16, "triangle"]],
   error: [[220, 0, 0.18, 0.1, "square"], [196, 0.14, 0.22, 0.1, "square"]],
+  pop: [[1175, 0, 0.04, 0.07], [1568, 0.04, 0.07, 0.07]],
+  chime: [[1047, 0, 0.4, 0.1], [1319, 0.12, 0.45, 0.08], [1568, 0.24, 0.55, 0.07]],
+  sparkle: [[2093, 0, 0.08, 0.05], [2637, 0.05, 0.08, 0.05], [3136, 0.1, 0.12, 0.04], [2349, 0.16, 0.14, 0.04]],
+  heart: [[587, 0, 0.12, 0.1], [698, 0.1, 0.12, 0.1], [880, 0.2, 0.3, 0.1]],
+  fanfare: [[523, 0, 0.1, 0.1, "triangle"], [523, 0.12, 0.1, 0.1, "triangle"], [523, 0.24, 0.1, 0.1, "triangle"], [659, 0.36, 0.3, 0.12, "triangle"], [784, 0.62, 0.5, 0.13, "triangle"]],
+  whoosh: [[400, 0, 0.08, 0.05, "sawtooth"], [600, 0.05, 0.08, 0.05, "sawtooth"], [900, 0.1, 0.12, 0.04, "sawtooth"]],
+  cancel: [[523, 0, 0.1, 0.09], [392, 0.1, 0.16, 0.09]],
+  wood: [[330, 0, 0.05, 0.12, "triangle"], [262, 0.03, 0.06, 0.08, "triangle"]],
 };
 
 export function playSfx(kind: Sfx): void {
@@ -52,4 +72,30 @@ export function playSfx(kind: Sfx): void {
   const a = audio();
   if (!a) return;
   for (const [f, at, d, v, t] of SEQ[kind]) note(a, f, at, d, v ?? 0.12, t ?? "sine");
+}
+
+export function tapStyle(): TapStyle {
+  if (typeof document === "undefined") return "pon";
+  const v = document.cookie.match(/(?:^|; )risyu_tap=([a-z]+)/)?.[1];
+  return TAP_STYLES.some((t) => t.key === v) ? (v as TapStyle) : "pon";
+}
+export function setTapStyle(s: TapStyle): void {
+  document.cookie = `risyu_tap=${s}; path=/; max-age=31536000; samesite=lax`;
+}
+export function playTap(): void {
+  const k = TAP_STYLES.find((t) => t.key === tapStyle())?.sfx;
+  if (k) playSfx(k);
+}
+
+/** 通信が成功したときの音。画面ごとに、ふさわしい音にする（ガチャの抽選とクエストの受け取りは、画面の側で鳴らす） */
+export function sfxForApi(method: string, path: string): Sfx | null {
+  if (path.startsWith("/api/gacha/draw") || path.startsWith("/api/gacha/quests/claim")) return null;
+  if (path.startsWith("/api/auth/") || path.startsWith("/api/gacha/albums") || path.startsWith("/api/gacha/avatar")) return null;
+  if (method === "DELETE") return "cancel";
+  if (path.startsWith("/api/points/clear") || path.startsWith("/api/points/week-clear")) return "fanfare";
+  if (path.startsWith("/api/gacha/sell") || path.startsWith("/api/gacha/exchange") || path.includes("/payments") || path.startsWith("/api/money") || path.startsWith("/api/debts") || path.startsWith("/api/offsets")) return "coin";
+  if (path.startsWith("/api/letters")) return "whoosh";
+  if (path.startsWith("/api/wishes")) return "heart";
+  if (path.startsWith("/api/period-days") || path.startsWith("/api/periods") || path.startsWith("/api/memos")) return "chime";
+  return "ok";
 }
