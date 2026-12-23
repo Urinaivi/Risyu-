@@ -93,7 +93,7 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
     if (!open && d.open) d.close();
   }, [open]);
   return (
-    <dialog ref={ref} aria-labelledby={titleId} onClose={onClose}
+    <dialog ref={ref} aria-labelledby={titleId} onClose={(e) => { if (e.target === ref.current) onClose(); }}
       onClick={(e) => { if (e.target === ref.current) onClose(); }}
       className="fixed inset-x-0 bottom-0 top-auto m-0 max-h-[92dvh] w-full max-w-none overflow-y-auto rounded-b-none rounded-t-[2rem] border border-border bg-surface p-0 text-text shadow-md backdrop:bg-black/40 sm:inset-auto sm:m-auto sm:max-w-md sm:rounded-[2rem]">
       {open && (

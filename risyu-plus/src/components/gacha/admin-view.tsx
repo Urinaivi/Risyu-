@@ -6,6 +6,7 @@ import { Button, Card, ConfirmButton, ErrorText, Field, Modal, inputClass } from
 import { callApi } from "@/lib/api-client";
 import { CANVAS_H, CANVAS_W, CATEGORY_LABEL, DRESS_TABS, FACE_CATS, applyFace, layerList, toggleItem, type PartLite, type Placement } from "@/lib/gacha/avatar";
 import { AvatarStack } from "./avatar-stack";
+import { CropModal, type CropRect } from "./crop-modal";
 import { RARITIES, ratesTotal, type Category, type Rarity, type Rates } from "@/lib/gacha/engine";
 
 type Theme = { id: string; name: string; description: string | null; kind: "event" | "permanent"; imagePath: string | null; startsAt: string; endsAt: string | null; sortOrder: number; published: boolean };
@@ -89,7 +90,8 @@ async function fitToBody(f: File): Promise<{ data: string; mime: "image/png" | "
   } finally { URL.revokeObjectURL(url); }
 }
 
-function ImageField({ kind, value, onChange }: { kind: "part" | "theme"; value: string | null; onChange: (p: string | null, size?: Size) => void }) {
+function ImageField({ kind, value, onChange, onCropped }: { kind: "part" | "theme"; value: string | null; onChange: (p: string | null, size?: Size) => void; onCropped?: (p: string, rect: CropRect, orig: Size) => void }) {
+  const [cropping, setCropping] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -114,11 +116,20 @@ function ImageField({ kind, value, onChange }: { kind: "part" | "theme"; value: 
         <label className="btn rounded-full bg-accent-soft px-3 py-2 text-xs font-bold">{busy ? "送信中…" : "画像を選ぶ"}
           <input type="file" accept={kind === "part" ? "image/png,image/gif" : "image/*"} className="sr-only" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} />
         </label>
+        {value && kind === "part" && onCropped && <button type="button" className="btn rounded-full bg-accent-soft px-3 py-2 text-xs font-bold" onClick={() => setCropping(true)}>✂ 切り取る</button>}
         {value && <button type="button" className="text-xs underline" onClick={() => onChange(null)}>外す</button>}
       </div>
       {kind === "part" && <p className="text-xs text-muted">透過PNG／GIF（1.5MBまで）。絵のドットの細かさは、ベースボディ（1ドット＝1px）に自動でそろえます。大きい絵は、{CANVAS_W}×{CANVAS_H} に収まるように縮小します（GIFは縮小しません）</p>}
       {note && <p role="status" className="text-xs font-bold text-accent-strong">{note}</p>}
       <ErrorText message={err} />
+      {value && kind === "part" && onCropped && (
+        <CropModal src={value} open={cropping} onClose={() => setCropping(false)} onDone={async (png, rect, orig) => {
+          const r = await callApi<{ path: string }>("POST", "/api/gacha/admin/images", { mime: "image/png", kind, data: png });
+          if (!r.ok) return r.message;
+          onCropped(r.data.path, rect, orig);
+          return null;
+        }} />
+      )}
     </div>
   );
 }
@@ -414,7 +425,13 @@ function Parts({ d, reload, starter = false }: TabProps & { starter?: boolean })
               <Field label="カテゴリ"><select className={inputClass} value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value as Category })}>{Object.entries(CATEGORY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
               {!starter && <Field label="レアリティ"><select className={inputClass} value={edit.rarity} onChange={(e) => setEdit({ ...edit, rarity: e.target.value as Rarity })}>{RARITIES.map((r) => <option key={r}>{r}</option>)}</select></Field>}
             </div>
-            <Field label="絵"><ImageField kind="part" value={edit.imagePath ?? null} onChange={(p, size) => setEdit({ ...edit, imagePath: p, ...(size ? { placement: size.w >= CANVAS_W && size.h >= CANVAS_H ? null : { x: 0, y: 0, w: size.w, h: size.h, rot: 0 } } : {}) })} /></Field>
+            <Field label="絵"><ImageField kind="part" value={edit.imagePath ?? null} onChange={(p, size) => setEdit({ ...edit, imagePath: p, ...(size ? { placement: size.w >= CANVAS_W && size.h >= CANVAS_H ? null : { x: 0, y: 0, w: size.w, h: size.h, rot: 0 } } : {}) })}
+              onCropped={(p, rect, orig) => {
+                // 切り取っても、残った部分が同じ場所に見えるように、位置と大きさを合わせる
+                const pl = edit.placement ?? { x: 0, y: 0, w: CANVAS_W, h: CANVAS_H, rot: 0 };
+                const sx = pl.w / orig.w, sy = pl.h / orig.h;
+                setEdit({ ...edit, imagePath: p, placement: { x: Math.round(pl.x + rect.x * sx), y: Math.round(pl.y + rect.y * sy), w: Math.max(1, Math.round(rect.w * sx)), h: Math.max(1, Math.round(rect.h * sy)), rot: pl.rot } });
+              }} /></Field>
             <Field label="位置・大きさ・角度（枠をドラッグして合わせる）"><PartStage edit={{ id: edit.id, category: edit.category ?? "acc", imagePath: edit.imagePath ?? null, placement: edit.placement ?? null, auraSolo: edit.auraSolo }} parts={d.parts} defaultItems={d.defaultItems} onChange={(pl) => setEdit({ ...edit, placement: pl })} /></Field>
             {edit.category === "aura" && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={edit.auraSolo ?? false} onChange={(e) => setEdit({ ...edit, auraSolo: e.target.checked })} />単独のオーラ（着ると、ほかのオーラは外れる）</label>}
             {theme !== "starter" && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={edit.inPool ?? true} onChange={(e) => setEdit({ ...edit, inPool: e.target.checked })} />ガチャで排出する</label>}
