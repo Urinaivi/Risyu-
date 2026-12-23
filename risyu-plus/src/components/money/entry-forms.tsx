@@ -219,10 +219,13 @@ export function GasForm({ me, partner, submitLabel, busy, error, onSubmit, initi
   const [distance, setDistance] = useState(e?.distance ?? (defaults ? tenthsToText(defaults.distanceTenths) : ""));
   const [efficiency, setEfficiency] = useState(e?.efficiency ?? (defaults ? tenthsToText(defaults.efficiencyTenths) : ""));
   const [price, setPrice] = useState(e?.price ?? (defaults ? tenthsToText(defaults.priceTenths) : ""));
+  // 往復にチェックすると、入力した距離（片道）を2倍にして計算・登録する
+  const [roundTrip, setRoundTrip] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
   const accountantSide: Side = debtorSide === "me" ? "partner" : "me";
-  const d = parseTenths(distance, GAS_LIMITS.distanceKm);
+  const d1 = parseTenths(distance, GAS_LIMITS.distanceKm);
+  const d = d1 !== null && roundTrip ? (d1 * 2 <= GAS_LIMITS.distanceKm * 10 ? d1 * 2 : null) : d1;
   const f = parseTenths(efficiency, GAS_LIMITS.kmPerLiter);
   const p = parseTenths(price, GAS_LIMITS.yenPerLiter);
   const preview = useMemo(
@@ -237,7 +240,7 @@ export function GasForm({ me, partner, submitLabel, busy, error, onSubmit, initi
     if (p === null) return setLocalError(`単価は0より大きく${GAS_LIMITS.yenPerLiter.toLocaleString("ja-JP")}以下、小数第1位までで入力してください`);
     if (!preview || preview.repay < 1) return setLocalError("支払額が0円になるため登録できません");
     setLocalError(null);
-    onSubmit({ title, memo, entry: { kind: "gas", occurredOn: date, occurredTime: time || null, accountantSide, bearer, distance: distance.trim(), efficiency: efficiency.trim(), price: price.trim() } });
+    onSubmit({ title, memo, entry: { kind: "gas", occurredOn: date, occurredTime: time || null, accountantSide, bearer, distance: tenthsToText(d), efficiency: efficiency.trim(), price: price.trim() } });
   }
 
   return (
@@ -249,6 +252,10 @@ export function GasForm({ me, partner, submitLabel, busy, error, onSubmit, initi
       </Field>
       <RoutePicker distance={distance} onPick={setDistance} />
       <Field label="距離（km）" hint="小数第1位まで"><input inputMode="decimal" value={distance} onChange={(e) => setDistance(e.target.value)} required className={inputClass} /></Field>
+      <label className="mb-4 flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={roundTrip} onChange={(e) => setRoundTrip(e.target.checked)} className="h-5 w-5" />
+        往復（入力した距離を2倍にして計算）{roundTrip && d !== null ? <span className="text-muted">→ {tenthsToText(d)} km</span> : null}
+      </label>
       <Field label="燃費（km/L）" hint="小数第1位まで"><input inputMode="decimal" value={efficiency} onChange={(e) => setEfficiency(e.target.value)} required className={inputClass} /></Field>
       <Field label="単価（円/L）" hint="小数第1位まで"><input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} required className={inputClass} /></Field>
       <Field group label="端数（1円）を負担する人" hint="総額が奇数のとき、負担する人が多く出します">
