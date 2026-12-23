@@ -13,8 +13,9 @@ import type { AuthUser } from "../auth/session";
 // ・通知は「おまけ」。送れなくても、元の操作（お便りを送る・お金を記録する）は失敗させない
 // ・届け先は、決まった配信サービス（Apple / Google / Mozilla / Microsoft）だけに限る
 
-export type Category = "letters" | "money" | "login" | "points";
-const COLUMN: Record<Category, string> = { letters: "notify_letters", money: "notify_money", login: "notify_login", points: "notify_points" };
+export type Category = "letters" | "money" | "login" | "points" | "update";
+/** 「update」（新しいバージョンのお知らせ）は設定に関係なく届く */
+const COLUMN: Record<Category, string> = { letters: "notify_letters", money: "notify_money", login: "notify_login", points: "notify_points", update: "true" };
 export type PushMessage = { title: string; body: string; url: string; tag?: string };
 export type Sub = { endpoint: string; p256dh: string; auth: string };
 export type Vapid = { publicKey: string; privateKey: string };
@@ -131,7 +132,7 @@ export async function notifyUsers(userIds: string[], category: Category, message
       `select p.id, p.endpoint, p.p256dh, p.auth
          from public.push_subscriptions p
          left join public.user_settings s on s.user_id = p.user_id
-        where p.user_id = any($1::uuid[]) and coalesce(s.${col}, true)`,
+        where p.user_id = any($1::uuid[]) and ${category === "update" ? "true" : `coalesce(s.${col}, true)`}`,
       [userIds],
     );
     await deliver(subs, message);

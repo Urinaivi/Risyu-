@@ -13,17 +13,16 @@ export const HISTORY_LIMIT = 100;
 
 // ---------- 設定（ログインボーナス・クエスト） ----------
 export type Settings = {
-  loginBase: number; loginStep: number; loginStepMax: number; milestones: Record<string, number>;
+  loginBase: number; loginStep: number;   // ログインボーナス＝ 基本 ＋ 連続日数が1日増えるごとの加算（上限なし・節目ボーナスなし）
   questReward: number; questAllBonus: number; salePrices: Record<Rarity, number>;
 };
 export const DEFAULT_SETTINGS: Settings = {
-  loginBase: 50, loginStep: 5, loginStepMax: 6,
-  milestones: { "3": 100, "7": 300, "14": 500, "30": 1000, "100": 3000, "365": 10000 },
+  loginBase: 50, loginStep: 5,
   questReward: 30, questAllBonus: 60, salePrices: { N: 5, R: 10, SR: 20, SSR: 50, SECRET: 100 },
 };
-type SettingsRow = { login_base: number; login_step: number; login_step_max: number; milestones: Record<string, number>; quest_reward: number; quest_all_bonus: number; sale_prices: Record<Rarity, number> };
+type SettingsRow = { login_base: number; login_step: number; quest_reward: number; quest_all_bonus: number; sale_prices: Record<Rarity, number> };
 const settingsOf = (r: SettingsRow): Settings => ({
-  loginBase: r.login_base, loginStep: r.login_step, loginStepMax: r.login_step_max, milestones: r.milestones,
+  loginBase: r.login_base, loginStep: r.login_step,
   questReward: r.quest_reward, questAllBonus: r.quest_all_bonus, salePrices: r.sale_prices,
 });
 
@@ -52,8 +51,8 @@ export async function ensureSeed(): Promise<void> {
         await tx.query(`insert into public.gacha_rates (slot, rarity, percent) values ($1,$2,$3) on conflict do nothing`, [slot, r, DEFAULT_RATES[slot][r]]);
     const s = DEFAULT_SETTINGS;
     await tx.query(
-      `insert into public.gacha_settings (id, login_base, login_step, login_step_max, milestones, quest_reward, quest_all_bonus) values (true,$1,$2,$3,$4,$5,$6) on conflict do nothing`,
-      [s.loginBase, s.loginStep, s.loginStepMax, JSON.stringify(s.milestones), s.questReward, s.questAllBonus],
+      `insert into public.gacha_settings (id, login_base, login_step, login_step_max, milestones, quest_reward, quest_all_bonus) values (true,$1,$2,365,'{}'::jsonb,$3,$4) on conflict do nothing`,
+      [s.loginBase, s.loginStep, s.questReward, s.questAllBonus],
     );
   });
 }
@@ -67,12 +66,9 @@ export async function getSettings(q: Pick<Tx, "query"> = { query }): Promise<Set
 export async function putSettings(s: Settings): Promise<Settings> {
   await ensureSeed();
   for (const r of RARITIES) if (!Number.isInteger(s.salePrices[r]) || s.salePrices[r] < 0 || s.salePrices[r] > 100000) throw new ApiError("bad_request", "売却価格は0〜100000の整数にしてください");
-  for (const [k, v] of Object.entries(s.milestones)) {
-    if (!/^[1-9][0-9]{0,3}$/.test(k) || !Number.isInteger(v) || v < 1 || v > 1_000_000) throw new ApiError("bad_request", "マイルストーンの日数とチケット数を確かめてください");
-  }
   const r = await query<SettingsRow>(
-    `update public.gacha_settings set login_base=$1, login_step=$2, login_step_max=$3, milestones=$4, quest_reward=$5, quest_all_bonus=$6, sale_prices=$7 returning *`,
-    [s.loginBase, s.loginStep, s.loginStepMax, JSON.stringify(s.milestones), s.questReward, s.questAllBonus, JSON.stringify(s.salePrices)],
+    `update public.gacha_settings set login_base=$1, login_step=$2, login_step_max=365, milestones='{}'::jsonb, quest_reward=$3, quest_all_bonus=$4, sale_prices=$5 returning *`,
+    [s.loginBase, s.loginStep, s.questReward, s.questAllBonus, JSON.stringify(s.salePrices)],
   );
   return settingsOf(r[0]);
 }
@@ -133,11 +129,9 @@ export async function claimLogin(userId: string, now = new Date()): Promise<Logi
        on conflict (user_id) do update set streak = excluded.streak, best = excluded.best, last_date = excluded.last_date`,
       [userId, streak, best, today],
     );
-    const base = st.loginBase + st.loginStep * Math.min(streak - 1, st.loginStepMax);
-    const ms = st.milestones[String(streak)] ?? 0;
+    const base = st.loginBase + st.loginStep * (streak - 1);   // ログインし続ける限り、ずっと増える
     await grant(tx, userId, w, base, "login", `login:${today}`);
-    await grant(tx, userId, w, ms, "login_milestone", `login-ms:${today}`);
-    return { granted: true, streak, best, tickets: base, bonus: ms, milestone: ms > 0 ? streak : 0, balance: w.tickets };
+    return { granted: true, streak, best, tickets: base, bonus: 0, milestone: 0, balance: w.tickets };
   });
 }
 
@@ -423,10 +417,9 @@ export async function rescueStatus(q: Pick<Tx, "query">, userId: string, now = n
 /** 撫でた回数を足す。1日100回まで。合計100回で、途切れる前の連続日数に今の日数を足して続けたことにする */
 export async function addRescueStrokes(userId: string, n: number, now = new Date()): Promise<{ strokes: number; target: number; restored: boolean; streak?: number }> {
   if (!Number.isInteger(n) || n < 1 || n > RESCUE_DAILY_MAX) throw new ApiError("bad_request", "回数が正しくありません");
-  const st = await getSettings();
   const today = jstToday(now);
   return withTx(async (tx) => {
-    const w = await lockWallet(tx, userId);
+    await lockWallet(tx, userId);
     const r = (await tx.query<{ prev_streak: number; break_day: string; strokes: number; day_strokes: number; stroke_day: string | null; done: boolean }>(
       `select prev_streak, to_char(break_day,'YYYY-MM-DD') as break_day, strokes, day_strokes, to_char(stroke_day,'YYYY-MM-DD') as stroke_day, done from public.gacha_rescue where user_id=$1 for update`, [userId]))[0];
     if (!r || r.done || today > addDays(r.break_day, 3)) throw new ApiError("conflict", "いまは救済を使えません");
@@ -439,8 +432,6 @@ export async function addRescueStrokes(userId: string, n: number, now = new Date
     const cur = (await tx.query<{ streak: number; best: number }>(`select streak, best from public.gacha_login where user_id=$1 for update`, [userId]))[0];
     const streak = r.prev_streak + (cur?.streak ?? 0);
     await tx.query(`update public.gacha_login set streak=$2, best=greatest(best,$2) where user_id=$1`, [userId, streak]);
-    const ms = st.milestones[String(streak)] ?? 0;
-    await grant(tx, userId, w, ms, "login_milestone", `login-ms-rescue:${streak}:${today}`);
     return { strokes, target: RESCUE_TARGET, restored: true, streak };
   });
 }

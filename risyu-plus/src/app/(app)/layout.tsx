@@ -6,6 +6,7 @@ import { PwaSupport } from "@/components/pwa";
 import { CsrfProvider } from "@/components/csrf-provider";
 import { getCurrentUser } from "@/server/auth/current";
 import { PeopleProvider } from "@/components/people";
+import { announceVersionIfNew } from "@/server/version";
 import { getAppearance, getPeople } from "@/server/me/service";
 import { paletteFor, paletteStyle } from "@/lib/theme-color";
 
@@ -14,7 +15,7 @@ export const dynamic = "force-dynamic";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const current = await getCurrentUser();
   if (!current) redirect("/login");
-  const [{ theme, themeColor }, people] = await Promise.all([getAppearance(current.user.id), getPeople()]);
+  const [{ theme, themeColor }, people] = await Promise.all([getAppearance(current.user.id), getPeople(), announceVersionIfNew()]).then(([a, b]) => [a, b] as const);
   return (
     <CsrfProvider token={current.csrfToken}>
       <PeopleProvider people={people} meId={current.user.id}>

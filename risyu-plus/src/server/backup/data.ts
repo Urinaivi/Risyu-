@@ -54,6 +54,7 @@ export const TABLES: TableDef[] = [
   { name: "gacha_draw_history", modes: BOTH },
   { name: "gacha_items", modes: BOTH },
   { name: "gacha_login", modes: BOTH },
+  { name: "gacha_minigame_plays", modes: BOTH },
   { name: "gacha_quest_defs", modes: BOTH },
   { name: "gacha_quest_days", modes: BOTH },
   { name: "gacha_quest_claims", modes: BOTH },

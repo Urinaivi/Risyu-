@@ -64,6 +64,7 @@ export function useActor(o: { tier: number; screen: Screen; startX: number; star
     }
     setWalkMs(0); setAction(a);
     const e = EFFECT[a]; if (e) spawn(e);
+    if (a === "look" || a === "gesture" || a === "relax") show("nico", HOLD_MS[a] ?? 2800);
     if (a === "wave" || a === "dance" || a === "twirl" || a === "sparkle" || a === "coins" || a === "browse") show("fun", HOLD_MS[a] ?? 2800);
     timers.current.end = setTimeout(() => setAction(null), HOLD_MS[a] ?? 2800);
   }, [roam, spawn, show]);
@@ -104,6 +105,7 @@ export function useActor(o: { tier: number; screen: Screen; startX: number; star
       const now = Date.now();
       pokes.current = [...pokes.current.filter((t) => now - t < 2500), now];
       if (pokes.current.length >= 5) { pokes.current = []; show("angry", 3000, () => show("sulk", 6000)); }
+      else show("nico", 1800);   // さわられただけでも、にこっとする
       dragging.current = true; counter.current.reset(); counter.current.move(e.clientX); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* 対応していない端末 */ } },
     onPointerMove: (e: PointerEvent<HTMLElement>) => {
       if (!dragging.current) return;
@@ -119,17 +121,19 @@ export function useActor(o: { tier: number; screen: Screen; startX: number; star
     onPointerUp: () => { dragging.current = false; clearTimeout(flushT.current); flush(); },
     onPointerCancel: () => { dragging.current = false; clearTimeout(flushT.current); flush(); },
   };
-  return { action, x, xNow: () => xRef.current, face, setFace, walkMs, fx, bind, perform, expr };
+  return { action, x, xNow: () => xRef.current, face, setFace, walkMs, fx, bind, perform, expr, show, busy: () => action !== null };
 }
 
 /** アバターの体（髪をふくむ）の横はば。左右の端では、絵の余白が舞台の外にはみ出してよい */
 export const BODY_W = 84;
+/** 管理画面で表情の絵を決めていないときの、気持ちの目印（絵が決まっていれば、そちらを使う） */
+const BADGE: Record<ExprKey, string> = { nico: "😊", fun: "🎵", sad: "💧", angry: "💢", sulk: "😤" };
 
 /** キャンバスの下端から、足の裏までのドット数（ベースボディは y=116 で終わる） */
 export const FOOT_GAP = CANVAS_H - 116;
 
-export function Actor({ layers, faces, scale, label, actor, tier, shift = 0 }: {
-  layers: Layer[]; faces?: Partial<Record<ExprKey, Layer[]>>; scale: number; label: string; actor: ReturnType<typeof useActor>; tier: number; shift?: number;
+export function Actor({ layers, faces, scale, label, actor, tier, shift = 0, turn = 0 }: {
+  turn?: number; layers: Layer[]; faces?: Partial<Record<ExprKey, Layer[]>>; scale: number; label: string; actor: ReturnType<typeof useActor>; tier: number; shift?: number;
 }) {
   const { action, x, face, walkMs, fx, bind } = actor;
   const W = CANVAS_W * scale, bw = BODY_W * scale;
@@ -144,9 +148,12 @@ export function Actor({ layers, faces, scale, label, actor, tier, shift = 0 }: {
       }}>
       {/* 影は足もとに置く（キャンバスの下には、足から30ドットぶんの余白がある） */}
       <span aria-hidden className="pointer-events-none absolute left-1/2 -translate-x-1/2 rounded-[50%] bg-text/15 blur-[1.5px]" style={{ bottom: FOOT_GAP * scale - 4 * scale, width: 54 * scale, height: 9 * scale }} />
-      <div className={`relative ${cls}`} style={{ transform: face === 1 ? "scaleX(-1)" : undefined }}>
+      <div className={`relative ${cls}`} style={{ transform: `${turn ? `perspective(520px) rotateY(${face === 1 ? turn : -turn}deg) ` : ""}${face === 1 ? "scaleX(-1)" : ""}`.trim() || undefined }}>
         <AvatarStack layers={(actor.expr && faces?.[actor.expr]) || layers} scale={scale} label={label} />
       </div>
+      {actor.expr && !faces?.[actor.expr] && (
+        <span aria-hidden className="gacha-pop pointer-events-none absolute right-[20%] top-[2%] text-2xl drop-shadow">{BADGE[actor.expr]}</span>
+      )}
       {fx.map((f) => (
         <span key={f.id} aria-hidden className="av-fx pointer-events-none absolute -top-2 text-xl" style={{ left: `calc(50% + ${f.dx}px)` }}>{f.ch}</span>
       ))}

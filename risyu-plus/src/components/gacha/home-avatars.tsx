@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { callApi } from "@/lib/api-client";
 import { type Layer } from "@/lib/gacha/avatar";
 import { LoginBonus } from "./login-bonus";
+import { takeMood } from "@/lib/gacha/mood";
 import { Actor, BODY_W, FOOT_GAP, useActor, type Cue } from "./actor";
 import { QuestsCard, type QuestItem } from "./quests-card";
 import { RescueBanner, useAvatars, useRescue, type AvatarInfo } from "./avatar-data";
@@ -25,6 +26,9 @@ export function TicketPill({ n }: { n: number }) {
 
 /** 二人の舞台：自分のアバターは自分の動きの段階で、相手のアバターは「見ている人の段階」で動く（相手の連続日数は、動きから分からない） */
 type Face = { layers: Layer[]; faces?: AvatarInfo["faces"] };
+/** 二人が、お互いのほうへ体を向ける角度（正面の絵を、少し斜めにして向かい合って見せる） */
+const TURN = 28;
+
 export function Stage({ me, partner, tier, scale: wantScale, sad = false, onStrokes }: { me: Face; partner: Face | null; tier: number; scale: number; sad?: boolean; onStrokes: (n: number) => void }) {
   const roam = canRoam(tier);
   // 舞台のはばに合わせて、二人が重ならない大きさにする（スマホでは少し小さくなる）
@@ -79,6 +83,16 @@ export function Stage({ me, partner, tier, scale: wantScale, sad = false, onStro
     loop();
     return () => clearTimeout(t);
   }, [tier, roam, partner]);
+  // うれしいことがあった直後は、にこにこ。ときどき、二人でにっこり見つめあう
+  const aShow = a.show, bShow = b.show;
+  useEffect(() => { const m = takeMood(); if (m) aShow(m, 3500); }, [aShow]);
+  useEffect(() => {
+    if (!partner) return;
+    let t: ReturnType<typeof setTimeout>;
+    const loop = () => { t = setTimeout(() => { if (!document.hidden) { aShow("nico", 2400); setTimeout(() => bShow("nico", 2400), 300); } loop(); }, 15_000 + Math.random() * 15_000); };
+    loop();
+    return () => clearTimeout(t);
+  }, [partner, aShow, bShow]);
   const FLOOR = 30;   // 足の裏が、舞台の下から何pxの所に来るか
   return (
     <div className="relative overflow-hidden rounded-[1.75rem] border-[3px] border-accent bg-gradient-to-b from-surface via-accent-soft/40 to-accent-soft shadow-[0_4px_0_var(--accent)]">
@@ -93,8 +107,8 @@ export function Stage({ me, partner, tier, scale: wantScale, sad = false, onStro
             if (r.width <= bw) return;
             a.perform("walk", (e.clientX - r.left - bw / 2) / (r.width - bw));
           }}>
-          <Actor layers={me.layers} faces={me.faces} scale={scale} label="あなたのアバター" actor={a} tier={tier} />
-          {partner && <Actor layers={partner.layers} faces={partner.faces} scale={scale} label="相手のアバター" actor={b} tier={tier} />}
+          <Actor layers={me.layers} faces={me.faces} scale={scale} label="あなたのアバター" actor={a} tier={tier} turn={partner ? TURN : 0} />
+          {partner && <Actor layers={partner.layers} faces={partner.faces} scale={scale} label="相手のアバター" actor={b} tier={tier} turn={TURN} />}
         </div>
       </div>
     </div>
@@ -169,6 +183,7 @@ const MENU = [
   { href: "/gacha/album", label: "アルバム", icon: "photo" },
   { href: "/gacha/exchange", label: "交換", icon: "gift" },
   { href: "/gacha/sell", label: "アイテム売却", icon: "ticket" },
+  { href: "/gacha/minigame", label: "ミニゲーム", icon: "clear" },
 ] as const;
 
 /** ガチャのトップ（プロトタイプの画面）：ロゴ・チケット・二人の舞台・メニュー */

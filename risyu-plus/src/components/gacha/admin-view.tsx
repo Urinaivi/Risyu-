@@ -11,7 +11,7 @@ import { RARITIES, ratesTotal, type Category, type Rarity, type Rates } from "@/
 
 type Theme = { id: string; name: string; description: string | null; kind: "event" | "permanent"; imagePath: string | null; startsAt: string; endsAt: string | null; sortOrder: number; published: boolean };
 type Part = { id: string; themeId: string; name: string; description: string | null; category: Category; rarity: Rarity; imagePath: string | null; inPool: boolean; auraSolo?: boolean; placement: Placement | null; owned: number };
-type Settings = { loginBase: number; loginStep: number; loginStepMax: number; milestones: Record<string, number>; questReward: number; questAllBonus: number; salePrices: Record<Rarity, number> };
+type Settings = { loginBase: number; loginStep: number; questReward: number; questAllBonus: number; salePrices: Record<Rarity, number> };
 type Ev = { id: string; name: string; onDate: string; days: number; tickets: number; recurring: boolean; targetUser: string | null; enabled: boolean };
 type QuestDef = { id: string; label: string; kind: string; reward: number | null; enabled: boolean };
 type Expr = { key: string; label: string; face: Partial<Record<"eyes" | "brow" | "cheek" | "mouth", string | null>> };
@@ -484,16 +484,13 @@ function RatesTab({ d, reload }: TabProps) {
 
 function BonusTab({ d, reload, part }: TabProps & { part: "bonus" | "quest" }) {
   const s = d.settings;
-  const [f, setF] = useState({ loginBase: String(s.loginBase), loginStep: String(s.loginStep), loginStepMax: String(s.loginStepMax), questReward: String(s.questReward), questAllBonus: String(s.questAllBonus) });
+  const [f, setF] = useState({ loginBase: String(s.loginBase), loginStep: String(s.loginStep), questReward: String(s.questReward), questAllBonus: String(s.questAllBonus) });
   const [sp, setSp] = useState<Record<Rarity, string>>(Object.fromEntries(RARITIES.map((r) => [r, String(s.salePrices[r])])) as Record<Rarity, string>);
-  const [ms, setMs] = useState(Object.entries(s.milestones).map(([day, t]) => ({ day, t: String(t) })).sort((a, b) => Number(a.day) - Number(b.day)));
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   async function save() {
     setErr(null); setMsg(null);
-    const milestones: Record<string, number> = {};
-    for (const m of ms) { if (!m.day.trim() && !m.t.trim()) continue; milestones[String(num(m.day))] = num(m.t); }
-    const body = { loginBase: num(f.loginBase), loginStep: num(f.loginStep), loginStepMax: num(f.loginStepMax), questReward: num(f.questReward), questAllBonus: num(f.questAllBonus), milestones, salePrices: Object.fromEntries(RARITIES.map((r) => [r, num(sp[r])])) };
+    const body = { loginBase: num(f.loginBase), loginStep: num(f.loginStep), questReward: num(f.questReward), questAllBonus: num(f.questAllBonus), salePrices: Object.fromEntries(RARITIES.map((r) => [r, num(sp[r])])) };
     if (Object.values(body).some((v) => typeof v === "number" && !Number.isInteger(v)) || Object.values(body.salePrices).some((v) => !Number.isInteger(v))) { setErr("数字を入力してください"); return; }
     const r = await callApi("PUT", "/api/gacha/admin/settings", body);
     if (r.ok) { setMsg("保存しました"); reload(); } else setErr(r.message);
@@ -507,21 +504,8 @@ function BonusTab({ d, reload, part }: TabProps & { part: "bonus" | "quest" }) {
       <Card title="ログインボーナス（チケット）">
         <div className="flex flex-col gap-3">
           {row("基本の枚数", "loginBase")}
-          {row("連続1日ごとに増える枚数", "loginStep")}
-          {row("何日目まで増えるか", "loginStepMax", "例: 6 なら、7日目で増えるのが止まります")}
+          {row("連続1日ごとに増える枚数", "loginStep", "ログインし続ける限り、ずっと増えます（1日目は基本の枚数）")}
         </div>
-      </Card>
-      <Card title="節目のボーナス（追加の枚数）">
-        <ul className="flex flex-col gap-2">
-          {ms.map((m, i) => (
-            <li key={i} className="flex items-center gap-2">
-              <input inputMode="numeric" aria-label="連続日数" className={`${inputClass} !w-16 shrink-0 px-2 text-center`} value={m.day} onChange={(e) => setMs(ms.map((x, j) => (j === i ? { ...x, day: e.target.value } : x)))} /><span className="shrink-0 whitespace-nowrap text-sm">日目で＋</span>
-              <input inputMode="numeric" aria-label="追加の枚数" className={`${inputClass} min-w-0 flex-1`} value={m.t} onChange={(e) => setMs(ms.map((x, j) => (j === i ? { ...x, t: e.target.value } : x)))} />
-              <button type="button" aria-label="消す" className="min-h-11 min-w-9 shrink-0" onClick={() => setMs(ms.filter((_, j) => j !== i))}>✕</button>
-            </li>
-          ))}
-        </ul>
-        <button type="button" className="mt-2 text-sm underline" onClick={() => setMs([...ms, { day: "", t: "" }])}>＋ 節目を足す</button>
       </Card>
       </>}
       {part === "quest" && <>

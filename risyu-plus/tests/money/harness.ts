@@ -154,6 +154,9 @@ export async function bootstrap(): Promise<Harness> {
     if (gx) return gacha.gachaExchangeActionHandler(gx[1] as "accept");
     if (path === "/api/gacha/home") return gacha.gachaHomeHandler;
     if (path === "/api/gacha/login") return gacha.gachaLoginHandler;
+    if (path === "/api/gacha/minigame") return gacha.gachaMiniStateHandler;
+    if (path === "/api/gacha/minigame/start") return gacha.gachaMiniStartHandler;
+    if (path === "/api/gacha/minigame/finish") return gacha.gachaMiniFinishHandler;
     if (path === "/api/gacha/draw") return gacha.gachaDrawHandler;
     if (path === "/api/gacha/history") return gacha.gachaHistoryHandler;
     if (path === "/api/gacha/ledger") return gacha.gachaLedgerHandler;

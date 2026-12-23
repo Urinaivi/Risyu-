@@ -6,6 +6,7 @@ import * as tr from "../gacha/trade";
 import * as ad from "../gacha/admin";
 import { query } from "../db";
 import * as g from "../gacha/service";
+import * as mg from "../gacha/minigame";
 
 const Count = z.object({
   themeId: z.string().min(1).max(40),
@@ -50,8 +51,6 @@ export const gachaQuestClaimHandler = api(async (req) => {
 const SettingsBody = z.object({
   loginBase: z.number().int().min(0).max(100000),
   loginStep: z.number().int().min(0).max(100000),
-  loginStepMax: z.number().int().min(0).max(365),
-  milestones: z.record(z.string(), z.number().int()),
   questReward: z.number().int().min(0).max(100000),
   questAllBonus: z.number().int().min(0).max(100000),
   salePrices: z.object({ N: z.number().int().min(0).max(100000), R: z.number().int().min(0).max(100000), SR: z.number().int().min(0).max(100000), SSR: z.number().int().min(0).max(100000), SECRET: z.number().int().min(0).max(100000) }),
@@ -284,4 +283,22 @@ export const gachaAdminExpressionHandler = api<{ params: Promise<{ key: string }
   const id = z.string().max(60).nullable().optional();
   await ad.putExpression(key, await readJson(req, z.object({ eyes: id, brow: id, cheek: id, mouth: id })));
   return json({ ok: true });
+});
+
+// ---- ミニゲーム ----
+export const gachaMiniStateHandler = api(async (req) => {
+  const s = await requireSession(req);
+  return json(await mg.getState(s.user.id));
+});
+export const gachaMiniStartHandler = api(async (req) => {
+  const s = await requireSession(req, { write: true });
+  return json(await mg.startPlay(s.user.id), 201);
+});
+export const gachaMiniFinishHandler = api(async (req) => {
+  const s = await requireSession(req, { write: true });
+  const b = await readJson(req, z.object({
+    playId: z.string().uuid({ error: "ゲームの指定が正しくありません" }),
+    hits: z.array(z.object({ i: z.number().int().min(0).max(mg.ROUNDS - 1), cell: z.number().int().min(0).max(mg.CELLS - 1), ms: z.number().min(0).max(5000) })).max(mg.ROUNDS),
+  }), 8 * 1024);
+  return json(await mg.finishPlay(s.user.id, b.playId, b.hits));
 });

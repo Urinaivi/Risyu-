@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import { GachaHomeCard } from "@/components/gacha/home-avatars";
 import { Avatar, Who, usePeople } from "@/components/people";
 import { ErrorText } from "@/components/ui";
+import { APP_VERSION } from "@/lib/version";
+import { seenVersion } from "@/app/(app)/whats-new/whats-new";
 import { callApi } from "@/lib/api-client";
 import { DISCLAIMER } from "@/lib/cycle-calc";
 import { formatYen } from "@/lib/money-calc";
@@ -38,6 +40,8 @@ export function HomeView() {
   const { me } = usePeople();
   const [data, setData] = useState<Home | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [newVer, setNewVer] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setNewVer(seenVersion() !== APP_VERSION), 0); return () => clearTimeout(t); }, []);
 
   useEffect(() => {
     let alive = true;
@@ -55,6 +59,12 @@ export function HomeView() {
   return (
     <div className="flex flex-col gap-4">
       <h1 className="flex items-center gap-2 text-xl font-bold text-primary"><Avatar person={me} size="md" />ようこそ、{data.me.nickname}さん</h1>
+
+      {newVer && (
+        <Link href="/whats-new" className="block rounded-2xl border-2 border-[#ffd37a] bg-[#fff8e6] p-4 text-sm font-bold text-[#6b3a56]">
+          🎉 新しいバージョンになりました！（{APP_VERSION}）くわしく見る →
+        </Link>
+      )}
 
       <GachaHomeCard />
 

@@ -23,7 +23,6 @@ export function LoginBonus({ onDone }: { onDone?: () => void }) {
           <img src="/gacha/gift.png" alt="" width={96} height={92} className="gacha-pop" />
           <p className="text-lg font-bold text-primary">ログインボーナス GET！</p>
           <p className="text-3xl font-bold text-accent-strong">＋{(r.tickets + r.bonus).toLocaleString("ja-JP")} チケット</p>
-          {r.bonus > 0 && <p className="text-sm text-muted">{r.milestone}日連続の記念ボーナス ＋{r.bonus.toLocaleString("ja-JP")} を含みます</p>}
           <p className="rounded-full bg-accent-soft px-4 py-1 text-sm font-bold">🔥 {r.streak}日連続ログイン中！</p>
         </div>
       )}

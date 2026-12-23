@@ -130,7 +130,7 @@ describe("ガチャを引く", () => {
 
 describe("ログインボーナス", () => {
   const day = (n: number) => new Date(`${addDays(today, n)}T12:00:00+09:00`);
-  it("1日1回だけ付与され、連続で増え、途切れると1日目に戻る。節目は追加される", async () => {
+  it("1日1回だけ付与され、連続で増え、途切れると1日目に戻る。節目のボーナスはなく、上限なしで増え続ける", async () => {
     await setWallet(h.partner.id, 0);
     await h.q(`delete from public.gacha_ledger where false`);
     const id = h.partner.id;
@@ -140,12 +140,15 @@ describe("ログインボーナス", () => {
     const r2 = await svc.claimLogin(id, day(11));
     expect(r2).toMatchObject({ streak: 2, tickets: 55 });
     const r3 = await svc.claimLogin(id, day(12));
-    expect(r3).toMatchObject({ streak: 3, tickets: 60, bonus: 100, milestone: 3 });
+    expect(r3).toMatchObject({ streak: 3, tickets: 60, bonus: 0, milestone: 0 });
     const r4 = await svc.claimLogin(id, day(14));   // 1日空いた
     expect(r4).toMatchObject({ streak: 1, tickets: 50 });
     expect(r4.best).toBe(3);
     const bal = (await h.q(`select tickets from public.gacha_wallets where user_id=$1`, [id]))[0].tickets;
-    expect(bal).toBe(50 + 55 + 60 + 100 + 50);
+    expect(bal).toBe(50 + 55 + 60 + 50);
+    await h.q(`update public.gacha_login set streak=40, best=40, last_date=$2 where user_id=$1`, [id, addDays(today, 14)]);
+    expect(await svc.claimLogin(id, day(15))).toMatchObject({ streak: 41, tickets: 50 + 5 * 40 });   // 上限なしで増え続ける
+    await h.q(`update public.gacha_login set streak=1, best=3 where user_id=$1`, [id]);
   });
   it("同時に2回受け取っても1回ぶんだけ。人ごとに別管理", async () => {
     const d = day(30);
@@ -193,9 +196,9 @@ describe("管理（りなだけ）", () => {
     expect((await h.call(h.partner, "GET", "/api/gacha/admin/settings")).status).toBe(403);
     const cur = (await h.call(h.me, "GET", "/api/gacha/admin/settings")).body.settings;
     expect((await h.call(h.partner, "PUT", "/api/gacha/admin/settings", cur)).status).toBe(403);
-    const put = await h.call(h.me, "PUT", "/api/gacha/admin/settings", { ...cur, loginBase: 80, milestones: { "5": 123 } });
-    expect(put.body.settings).toMatchObject({ loginBase: 80, milestones: { "5": 123 } });
-    expect((await h.call(h.me, "PUT", "/api/gacha/admin/settings", { ...cur, milestones: { abc: 5 } })).status).toBe(400);
+    const put = await h.call(h.me, "PUT", "/api/gacha/admin/settings", { ...cur, loginBase: 80 });
+    expect(put.body.settings).toMatchObject({ loginBase: 80 });
+    expect(put.body.settings.milestones).toBeUndefined();
     expect((await h.call(h.partner, "POST", "/api/gacha/admin/grant", { delta: 10 })).status).toBe(403);
     await setWallet(h.me.id, 0);
     expect((await h.call(h.me, "POST", "/api/gacha/admin/grant", { delta: 500 })).body.balance).toBe(500);
