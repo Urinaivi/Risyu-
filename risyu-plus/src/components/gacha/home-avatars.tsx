@@ -11,7 +11,7 @@ import { QuestsCard, type QuestItem } from "./quests-card";
 import { RescueBanner, useAvatars, useRescue, type AvatarInfo } from "./avatar-data";
 import { canRoam, nextDelayMs } from "@/lib/gacha/behavior";
 
-type Home = { tickets: number; streak: number; isAdmin?: boolean; quests: QuestItem[]; allBonusGranted: boolean };
+type Home = { tickets: number; streak: number; isAdmin?: boolean; events: { id: string; name: string; tickets: number }[]; quests: QuestItem[]; allBonusGranted: boolean };
 
 /** チケットの表示（ガチャ画面のプロトタイプと同じ、角の丸い札） */
 export function TicketPill({ n }: { n: number }) {
@@ -132,6 +132,25 @@ export function useGachaRoom() {
   return { data, home, me, partner, load, rescue, restored, report, stroke };
 }
 
+/** イベント・記念日・誕生日のプレゼント（今日受け取れるものだけ出る） */
+function EventPresents({ events, onChanged }: { events: { id: string; name: string; tickets: number }[]; onChanged: () => void }) {
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  if (events.length === 0) return null;
+  return (
+    <>
+      {events.map((e) => (
+        <div key={e.id} className="flex items-center justify-between gap-2 rounded-2xl bg-accent-soft px-3 py-2">
+          <p className="text-sm font-bold">🎁 {e.name}のプレゼント（＋{e.tickets.toLocaleString("ja-JP")}チケット）</p>
+          <button type="button" disabled={busy === e.id} className="btn btn-sm shrink-0 rounded-full bg-accent px-3 py-1 text-xs font-bold text-white"
+            onClick={async () => { setBusy(e.id); setErr(null); const r = await callApi("POST", `/api/gacha/events/${e.id}/claim`, {}); setBusy(null); if (!r.ok) setErr(r.message); onChanged(); }}>受け取る</button>
+        </div>
+      ))}
+      {err && <p role="alert" className="text-sm text-danger">{err}</p>}
+    </>
+  );
+}
+
 function Notices({ data }: { data: NonNullable<ReturnType<typeof useGachaRoom>["data"]> }) {
   return (
     <>
@@ -154,6 +173,7 @@ export function GachaHomeCard() {
   return (
     <>
       <LoginBonus onDone={load} />
+      {home && <EventPresents events={home.events} onChanged={load} />}
       {data && home && me && (
         <section aria-label="ガチャ" className="flex flex-col gap-2">
           <RescueBanner rescue={r.rescue} restored={r.restored} />
@@ -211,6 +231,7 @@ export function GachaRoom() {
             ))}
           </div>
           <Notices data={data} />
+          {home && <EventPresents events={home.events} onChanged={load} />}
         </>
       ) : <div className="h-64 rounded-[1.75rem] border-[3px] border-accent bg-surface/70" aria-busy />}
       {home && <QuestsCard quests={home.quests} allBonusGranted={home.allBonusGranted} onChanged={load} />}
