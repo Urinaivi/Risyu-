@@ -1,4 +1,4 @@
-import { randomInt } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { addDays, jstToday } from "../../lib/date";
 import {
   DEFAULT_RATES, PITY_LIMIT, PRICE_SINGLE, PRICE_TEN, RARITIES, drawMany, ratesValid, secureRng,
@@ -209,6 +209,18 @@ async function questsFor(q: Pick<Tx, "query">, userId: string, today: string) {
     }
     out.push(d);
   }
+  // 「未払いを払う」が出ない人でも、毎日3つになるように、ほかのクエストで補う（人ごとに、日ごとに決まった選びかた。すでに受け取ったものは残す）
+  if (out.length < QUESTS_PER_DAY || [...claimed].some((c) => !out.some((o) => o.quest_id === c))) {
+    const taken = new Set(out.map((o) => o.quest_id));
+    const st = await getSettings();
+    const defs = await q.query<{ id: string; label: string; kind: QuestKind; reward: number | null }>(`select id, label, kind, reward from public.gacha_quest_defs where enabled and kind <> 'unpaid' order by sort_order, id`);
+    const key = (id: string) => createHash("sha256").update(`${userId}:${today}:${id}`).digest("hex");
+    const cand = defs.filter((d) => !taken.has(d.id)).sort((a, b) => (claimed.has(b.id) ? 1 : 0) - (claimed.has(a.id) ? 1 : 0) || key(a.id).localeCompare(key(b.id)));
+    for (const d of cand) {
+      if (out.length >= QUESTS_PER_DAY && !claimed.has(d.id)) break;
+      out.push({ quest_id: d.id, label: d.label, kind: d.kind, reward: d.reward ?? st.questReward });
+    }
+  }
   return { days: out, claimed };
 }
 
@@ -253,7 +265,7 @@ export async function claimQuest(userId: string, quest: string, now = new Date()
   await ensureQuestDay(today);
   return withTx(async (tx) => {
     const w = await lockWallet(tx, userId);
-    const def = (await tx.query<{ kind: QuestKind; reward: number }>(`select kind, reward from public.gacha_quest_days where day=$1 and quest_id=$2`, [today, quest]))[0];
+    const def = (await questsFor(tx, userId, today)).days.find((d) => d.quest_id === quest);
     if (!def) throw new ApiError("not_found", "このクエストは、今日のクエストにありません");
     if (!(await questDone(tx, userId, def.kind, today))) throw new ApiError("conflict", "まだクリアできていません");
     const ins = await tx.query(`insert into public.gacha_quest_claims (user_id, day, quest) values ($1,$2,$3) on conflict do nothing returning quest`, [userId, today, quest]);

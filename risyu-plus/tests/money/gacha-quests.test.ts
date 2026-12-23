@@ -15,8 +15,9 @@ describe("クエストの一覧と、毎日3個のランダム選択", () => {
     const days = (await h.q(`select quest_id from public.gacha_quest_days where day=$1`, [today])).map((r: any) => r.quest_id);
     expect(days).toHaveLength(3);                      // 選ばれるのは3個。「未支払いを払う」は、未支払いが無い人には見えない
     const shown = days.filter((id: string) => id !== "unpaid").sort();
-    expect(a.map((x) => x.id).sort()).toEqual(shown);
-    expect(b.map((x) => x.id).sort()).toEqual(shown);
+    // 「未払いを払う」が出ない人にも、ほかのクエストで補って、毎日かならず3個になる
+    expect(a).toHaveLength(3); expect(b).toHaveLength(3);
+    for (const x of [a, b]) { expect(x.map((q) => q.id)).toEqual(expect.arrayContaining(shown)); expect(x.map((q) => q.id)).not.toContain("unpaid"); expect(new Set(x.map((q) => q.id)).size).toBe(3); }
     expect(c).toEqual(a);
     expect(new Set(days).size).toBe(3);
     expect((await h.q(`select count(*)::int n from public.gacha_quest_defs`))[0].n).toBe(10);
