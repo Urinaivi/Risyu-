@@ -107,4 +107,19 @@ describe("新しいクエスト条件（なでる・ほしい登録・お着替�
     expect(await ids(h.partner)).toContain("unpaid");             // 全部払った日も、達成として残る
     expect((await done(h.partner)).unpaid).toBe(true);
   });
+  it("未支払いを払う：相殺で払っても達成になる（取り消された相殺は数えない）", async () => {
+    await setDay();
+    const debt = (await h.q(`insert into public.debts (title, paid_by, debtor_id, total_paid, amount, occurred_on, source, created_by) values ('おやつ', $1, $2, 1000, 500, current_date, 'manual', $1) returning id`, [h.partner.id, h.me.id]))[0].id;
+    expect((await done(h.me)).unpaid).toBe(false);
+    const back = (await h.q(`insert into public.debts (title, paid_by, debtor_id, total_paid, amount, occurred_on, source, created_by) values ('かえし', $1, $2, 1000, 500, current_date, 'manual', $1) returning id`, [h.me.id, h.partner.id]))[0].id;
+    const off = (await h.q(
+      `with o as (insert into public.offset_transactions (amount, executed_by) values (500, $1) returning id),
+            a as (insert into public.offset_allocations (offset_id, debt_id, seq, amount) select o.id, v.d, v.s, 500 from o, (values ($2::uuid, 1), ($3::uuid, 2)) v(d, s) returning offset_id)
+       select (select id from o) as id from a limit 1`, [h.me.id, debt, back]))[0].id;
+    expect((await done(h.me)).unpaid).toBe(true);
+    await h.q(
+      `with r as (insert into public.offset_reversals (offset_id, amount, executed_by) values ($1, 500, $2) returning id)
+       insert into public.offset_reversal_lines (reversal_id, allocation_id, amount) select r.id, a.id, 500 from r, public.offset_allocations a where a.offset_id = $1`, [off, h.me.id]);
+    expect((await done(h.me)).unpaid).toBe(false);
+  });
 });

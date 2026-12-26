@@ -46,7 +46,7 @@ export async function ensureSeed(): Promise<void> {
         i++;
       }
     }
-    for (const slot of ["normal", "guaranteed"] as const)
+    for (const slot of ["normal", "guaranteed", "pity"] as const)
       for (const r of RARITIES)
         await tx.query(`insert into public.gacha_rates (slot, rarity, percent) values ($1,$2,$3) on conflict do nothing`, [slot, r, DEFAULT_RATES[slot][r]]);
     const s = DEFAULT_SETTINGS;
@@ -74,10 +74,10 @@ export async function putSettings(s: Settings): Promise<Settings> {
 }
 
 export async function getRates(q: Pick<Tx, "query"> = { query }): Promise<Rates> {
-  const rows = await q.query<{ slot: "normal" | "guaranteed"; rarity: Rarity; percent: string }>(`select slot, rarity, percent from public.gacha_rates`);
+  const rows = await q.query<{ slot: "normal" | "guaranteed" | "pity"; rarity: Rarity; percent: string }>(`select slot, rarity, percent from public.gacha_rates`);
   const rates: Rates = JSON.parse(JSON.stringify(DEFAULT_RATES));
   for (const r of rows) rates[r.slot][r.rarity] = Number(r.percent);
-  if (!ratesValid(rates.normal) || !ratesValid(rates.guaranteed)) return DEFAULT_RATES;
+  if (!ratesValid(rates.normal) || !ratesValid(rates.guaranteed) || !ratesValid(rates.pity)) return DEFAULT_RATES;
   return rates;
 }
 
@@ -149,7 +149,7 @@ export const QUEST_KINDS: { kind: QuestKind; label: string }[] = [
   { kind: "dress", label: "お着替えする（着せ替えを保存）" },
   { kind: "outfit", label: "コーデを1個新しく作る" },
   { kind: "exchange", label: "1回交換する" },
-  { kind: "unpaid", label: "未支払いを払う（未支払いがある人だけ）" },
+  { kind: "unpaid", label: "未支払いを払う（支払い・相殺。未支払いがある人だけ）" },
 ];
 export const QUESTS_PER_DAY = 3;
 const DEFAULT_QUEST_DEFS: { id: string; label: string; kind: QuestKind }[] = [
@@ -181,8 +181,16 @@ async function questDone(q: Pick<Tx, "query">, userId: string, kind: QuestKind, 
     return (await q.query(`select 1 from public.gacha_outfits where user_id=$1 and ${DAY_JST("created_at")}=$2 limit 1`, [userId, today])).length > 0;
   if (kind === "exchange")
     return (await q.query(`select 1 from public.gacha_exchanges where status='completed' and (from_user=$1 or to_user=$1) and ${DAY_JST("resolved_at")}=$2 limit 1`, [userId, today])).length > 0;
-  if (kind === "unpaid")   // 自分が債務者の支払いを、今日記録した
-    return (await q.query(`select 1 from public.payments p join public.debts d on d.id = p.debt_id where d.debtor_id=$1 and p.created_by=$1 and p.voided_at is null and ${DAY_JST("p.created_at")}=$2 limit 1`, [userId, today])).length > 0;
+  if (kind === "unpaid") {   // 自分が債務者の支払いを、今日記録した（相殺で払った場合も含む）
+    if ((await q.query(`select 1 from public.payments p join public.debts d on d.id = p.debt_id where d.debtor_id=$1 and p.created_by=$1 and p.voided_at is null and ${DAY_JST("p.created_at")}=$2 limit 1`, [userId, today])).length > 0) return true;
+    return (await q.query(
+      `select 1 from public.offset_transactions o
+         join public.offset_allocations a on a.offset_id = o.id
+         join public.debts d on d.id = a.debt_id
+        where o.executed_by=$1 and d.debtor_id=$1 and ${DAY_JST("o.executed_at")}=$2
+          and not exists (select 1 from public.offset_reversals r where r.offset_id = o.id)
+        limit 1`, [userId, today])).length > 0;
+  }
   if (kind === "money")
     return (await q.query(`select 1 from public.payments where created_by=$1 and ${DAY_JST("created_at")}=$2 limit 1`, [userId, today])).length > 0 ||
       (await q.query(`select 1 from public.debts where created_by=$1 and ${DAY_JST("created_at")}=$2 limit 1`, [userId, today])).length > 0;   // 立て替え・ガソリン代などの記録も含む

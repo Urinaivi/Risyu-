@@ -66,7 +66,7 @@ export function ThemeDetail({ themeId }: { themeId: string }) {
     <div className="flex flex-col gap-4">
       <Link href="/gacha/draw" className="text-sm text-accent-strong underline">← ガチャ一覧へ</Link>
       <Card>
-        {theme.imagePath && <img src={theme.imagePath} alt="" className="mb-2 max-h-40 w-full rounded-2xl object-cover" />}
+        {theme.imagePath && <img src={theme.imagePath} alt="" className="mb-2 aspect-[1672/941] w-full rounded-2xl object-contain" />}
         <div className="flex items-start justify-between gap-2">
           <div>
             <h2 className="text-lg font-bold text-primary">{theme.name}</h2>

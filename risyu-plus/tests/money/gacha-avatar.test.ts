@@ -26,9 +26,9 @@ describe("装備ルール（純関数）", () => {
     expect(eq.items).toEqual([]);
     expect(toggleItem({ items: ["o"] }, parts.get("t")!, get).eq.items).toEqual(["t"]);
   });
-  it("重なり順：オーラ＜後ろ髪＜ベースボディ＜服＜靴＜顔＜前髪＜アクセサリー。服・アクセサリーは着けた順に上へ", () => {
+  it("重なり順：オーラ＜後ろ髪＜ベースボディ＜靴＜服＜顔＜前髪＜アクセサリー。服・アクセサリーは着けた順に上へ", () => {
     const eq = { items: ["a1", "h", "e", "s", "t", "bh", "au", "a2"] };
-    expect(srcs(eq)).toEqual(["/au.png", "/bh.png", "/gacha/base_body.png", "/t.png", "/s.png", "/e.png", "/h.png", "/a1.png", "/a2.png"]);
+    expect(srcs(eq)).toEqual(["/au.png", "/bh.png", "/gacha/base_body.png", "/s.png", "/t.png", "/e.png", "/h.png", "/a1.png", "/a2.png"]);
     // 着けなおすと一番上へ
     let w = toggleItem({ items: ["t", "b"] }, parts.get("t")!, get).eq;   // 外す
     w = toggleItem(w, parts.get("t")!, get).eq;                         // 着る

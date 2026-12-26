@@ -221,7 +221,7 @@ export const gachaAdminPartHandler = (method: "PATCH" | "DELETE") => api<IdCtx>(
 });
 export const gachaAdminRatesHandler = api(async (req) => {
   await requireSession(req, { write: true, admin: true });
-  await ad.putRates(await readJson(req, z.object({ normal: RateTable, guaranteed: RateTable })));
+  await ad.putRates(await readJson(req, z.object({ normal: RateTable, guaranteed: RateTable, pity: RateTable.optional() })));
   return json({ ok: true });
 });
 export const gachaAdminEventCreateHandler = api(async (req) => {
@@ -292,13 +292,36 @@ export const gachaMiniStateHandler = api(async (req) => {
 });
 export const gachaMiniStartHandler = api(async (req) => {
   const s = await requireSession(req, { write: true });
-  return json(await mg.startPlay(s.user.id), 201);
+  const b = await readJson(req, z.object({ game: z.enum(["catch", "memory", "timing"], { error: "ゲームの種類が正しくありません" }) }));
+  return json(await mg.startPlay(s.user.id, b.game), 201);
 });
 export const gachaMiniFinishHandler = api(async (req) => {
   const s = await requireSession(req, { write: true });
   const b = await readJson(req, z.object({
     playId: z.string().uuid({ error: "ゲームの指定が正しくありません" }),
-    hits: z.array(z.object({ i: z.number().int().min(0).max(mg.ROUNDS - 1), cell: z.number().int().min(0).max(mg.CELLS - 1), ms: z.number().min(0).max(5000) })).max(mg.ROUNDS),
+    hits: z.array(z.object({ i: z.number().int().min(0).max(99), cell: z.number().int().min(0).max(99), ms: z.number().min(0).max(20000) })).max(100).optional(),
+    taps: z.array(z.number().int().min(0).max(99)).max(100).optional(),
+    stops: z.array(z.object({ i: z.number().int().min(0).max(99), ms: z.number().min(0).max(20000) })).max(100).optional(),
   }), 8 * 1024);
-  return json(await mg.finishPlay(s.user.id, b.playId, b.hits));
+  return json(await mg.finishPlay(s.user.id, b.playId, { hits: b.hits, taps: b.taps, stops: b.stops }));
+});
+const GameCfgBody = z.object({ perTicket: z.number().int().min(1).max(100000), maxTickets: z.number().int().min(0).max(1000) });
+export const gachaMiniConfigGetHandler = api(async (req) => {
+  await requireSession(req, { admin: true });
+  return json({ config: await mg.getConfig() });
+});
+export const gachaMiniConfigPutHandler = api(async (req) => {
+  await requireSession(req, { write: true, admin: true });
+  const b = await readJson(req, z.object({ maxPlays: z.number().int().min(1).max(50), winBonus: z.number().int().min(0).max(1000), games: z.object({ catch: GameCfgBody, memory: GameCfgBody, timing: GameCfgBody }) }));
+  return json({ config: await mg.putConfig(b) });
+});
+
+const MotionBody = z.object({ sway: z.number().int(), gesture: z.number().int(), peek: z.number().int(), walk: z.number().int(), twirl: z.number().int(), dance: z.number().int(), sparkle: z.number().int() });
+export const gachaMotionGetHandler = api(async (req) => {
+  await requireSession(req, { admin: true });
+  return json({ days: await av.getMotionDays() });
+});
+export const gachaMotionPutHandler = api(async (req) => {
+  await requireSession(req, { write: true, admin: true });
+  return json({ days: await av.putMotionDays(await readJson(req, MotionBody)) });
 });

@@ -7,6 +7,7 @@ import { callApi } from "@/lib/api-client";
 import { CANVAS_H, CANVAS_W, CATEGORY_LABEL, DRESS_TABS, FACE_CATS, applyFace, layerList, toggleItem, type PartLite, type Placement } from "@/lib/gacha/avatar";
 import { AvatarStack } from "./avatar-stack";
 import { CropModal, type CropRect } from "./crop-modal";
+import { MOTION_STEPS, type MotionDays } from "@/lib/gacha/behavior";
 import { RARITIES, ratesTotal, type Category, type Rarity, type Rates } from "@/lib/gacha/engine";
 
 type Theme = { id: string; name: string; description: string | null; kind: "event" | "permanent"; imagePath: string | null; startsAt: string; endsAt: string | null; sortOrder: number; published: boolean };
@@ -16,7 +17,7 @@ type Ev = { id: string; name: string; onDate: string; days: number; tickets: num
 type QuestDef = { id: string; label: string; kind: string; reward: number | null; enabled: boolean };
 type Expr = { key: string; label: string; face: Partial<Record<"eyes" | "brow" | "cheek" | "mouth", string | null>> };
 type Overview = { defaultItems: string[]; expressions: Expr[]; themes: Theme[]; parts: Part[]; rates: Rates; settings: Settings; events: Ev[]; quests: QuestDef[]; questKinds: { kind: string; label: string }[]; users: { id: string; nickname: string }[] };
-const TABS = ["テーマ", "パーツ", "アバター", "確率", "ボーナス", "クエスト", "イベント"] as const;
+const TABS = ["テーマ", "パーツ", "アバター", "確率", "ボーナス", "クエスト", "イベント", "ゲーム"] as const;
 
 const toLocal = (iso: string | null) => (iso ? new Date(iso).toLocaleString("sv-SE", { timeZone: "Asia/Tokyo" }).replace(" ", "T").slice(0, 16) : "");
 const toIso = (local: string) => (local ? `${local}:00+09:00` : null);
@@ -30,7 +31,7 @@ async function shrinkJpeg(file: File): Promise<string> {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("img")); i.src = url; });
-    const k = Math.min(1, 720 / Math.max(img.width, img.height));
+    const k = Math.min(1, 1200 / Math.max(img.width, img.height));
     const c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
     c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
     for (const q of [0.85, 0.7, 0.55]) { const u = c.toDataURL("image/jpeg", q); if (u.length < 330_000) return u.split(",")[1]; }
@@ -95,6 +96,11 @@ function ImageField({ kind, value, onChange, onCropped }: { kind: "part" | "them
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  // 選んだ元の絵（縮小する前）。切り取りは、これを使うので荒くならない。保存済みの絵を開き直したときは、保存されている絵を使う
+  const [orig, setOrig] = useState<{ url: string; path: string } | null>(null);
+  const origRef = useRef<string | null>(null);
+  const keepOrig = (url: string | null, path: string | null) => { if (origRef.current) URL.revokeObjectURL(origRef.current); origRef.current = url; setOrig(url && path ? { url, path } : null); };
+  useEffect(() => () => { if (origRef.current) URL.revokeObjectURL(origRef.current); }, []);
   async function pick(f: File | undefined) {
     if (!f) return;
     setErr(null); setBusy(true);
@@ -105,7 +111,7 @@ function ImageField({ kind, value, onChange, onCropped }: { kind: "part" | "them
       if (kind === "theme") data = await shrinkJpeg(f);
       else { if (f.type !== "image/png" && f.type !== "image/gif") { setErr("PNGかGIFを選んでください"); setBusy(false); return; } const r = await fitToBody(f); data = r.data; mime = r.mime; size = r.size; if (r.dot > 1) setNote(`絵のドットを自動で整えました（1ドット ${r.dot}px → 1px。${r.size.w}×${r.size.h}）`); else setNote(null); }
       const r = await callApi<{ path: string }>("POST", "/api/gacha/admin/images", { mime, kind, data });
-      if (r.ok) onChange(r.data.path, size); else setErr(r.message);
+      if (r.ok) { onChange(r.data.path, size); keepOrig(kind === "part" && mime === "image/png" ? URL.createObjectURL(f) : null, r.data.path); } else setErr(r.message);
     } catch { setErr("画像を読み込めませんでした"); }
     setBusy(false);
   }
@@ -123,11 +129,18 @@ function ImageField({ kind, value, onChange, onCropped }: { kind: "part" | "them
       {note && <p role="status" className="text-xs font-bold text-accent-strong">{note}</p>}
       <ErrorText message={err} />
       {value && kind === "part" && onCropped && (
-        <CropModal src={value} open={cropping} onClose={() => setCropping(false)} onDone={async (png, rect, orig) => {
-          const r = await callApi<{ path: string }>("POST", "/api/gacha/admin/images", { mime: "image/png", kind, data: png });
-          if (!r.ok) return r.message;
-          onCropped(r.data.path, rect, orig);
-          return null;
+        <CropModal src={orig && orig.path === value ? orig.url : value} open={cropping} onClose={() => setCropping(false)} onDone={async (png, rect, o) => {
+          // 切り取った絵も、元の大きさのまま持っておき、保存用にだけ、ドットの細かさをそろえる
+          const bin = atob(png), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+          const blob = new Blob([u8], { type: "image/png" });
+          try {
+            const r0 = await fitToBody(new File([blob], "crop.png", { type: "image/png" }));
+            const r = await callApi<{ path: string }>("POST", "/api/gacha/admin/images", { mime: "image/png", kind, data: r0.data });
+            if (!r.ok) return r.message;
+            keepOrig(URL.createObjectURL(blob), r.data.path);
+            onCropped(r.data.path, rect, o);
+            return null;
+          } catch { return "切り取れませんでした"; }
         }} />
       )}
     </div>
@@ -215,10 +228,8 @@ function PartStage({ edit, parts, defaultItems, onChange }: { edit: { id?: strin
       </div>
       <p className="text-center text-xs text-muted">{!edit.imagePath ? "先に絵を選んでください" : edit.placement ? "点線の枠をドラッグして位置を合わせます" : "位置は未設定（キャンバス全体）。枠をドラッグすると位置が決まります"}</p>
       <div className="flex flex-col gap-2">
-        {ctl("全体倍率（縦横を同じ値に設定）", rd((sx + sy) / 2), 0.05, 4, 0.01, (v) => setScale(v, v))}
+        {ctl("大きさ（縦横の比率は変わりません）", rd((sx + sy) / 2), 0.05, 4, 0.01, (v) => setScale(v, v))}
         <div className="grid grid-cols-2 gap-x-3 gap-y-2">
-          {ctl("横方向の倍率", rd(sx), 0.05, 4, 0.01, (v) => setScale(v, sy))}
-          {ctl("縦方向の倍率", rd(sy), 0.05, 4, 0.01, (v) => setScale(sx, v))}
           {ctl("X移動（px）", Math.round(ptX), -60, CANVAS_W + 60, 1, (v) => setPt(v, ptY))}
           {ctl("Y移動（px）", Math.round(ptY), -60, CANVAS_H + 60, 1, (v) => setPt(ptX, v))}
           {ctl("角度（度）", p.rot, -180, 180, 1, (v) => set({ rot: v }))}
@@ -290,6 +301,7 @@ export function AdminView() {
       {tab === "ボーナス" && <BonusTab d={d} reload={load} part="bonus" />}
       {tab === "クエスト" && <BonusTab d={d} reload={load} part="quest" />}
       {tab === "イベント" && <Events d={d} reload={load} />}
+      {tab === "ゲーム" && <GameTab />}
     </div>
   );
 }
@@ -445,26 +457,28 @@ function Parts({ d, reload, starter = false }: TabProps & { starter?: boolean })
   );
 }
 
+type Slot = "normal" | "guaranteed" | "pity";
 function RatesTab({ d, reload }: TabProps) {
-  const [rates, setRates] = useState<Record<"normal" | "guaranteed", Record<Rarity, string>>>({
+  const [rates, setRates] = useState<Record<Slot, Record<Rarity, string>>>({
     normal: Object.fromEntries(RARITIES.map((r) => [r, String(d.rates.normal[r])])) as Record<Rarity, string>,
     guaranteed: Object.fromEntries(RARITIES.map((r) => [r, String(d.rates.guaranteed[r])])) as Record<Rarity, string>,
+    pity: Object.fromEntries(RARITIES.map((r) => [r, String(d.rates.pity[r])])) as Record<Rarity, string>,
   });
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const parsed = (slot: "normal" | "guaranteed") => Object.fromEntries(RARITIES.map((r) => [r, num(rates[slot][r])])) as Record<Rarity, number>;
-  const total = (slot: "normal" | "guaranteed") => ratesTotal(parsed(slot));
-  const ok = (slot: "normal" | "guaranteed") => RARITIES.every((r) => Number.isFinite(parsed(slot)[r]) && parsed(slot)[r] >= 0) && Math.abs(total(slot) - 100) < 1e-6;
+  const parsed = (slot: Slot) => Object.fromEntries(RARITIES.map((r) => [r, num(rates[slot][r])])) as Record<Rarity, number>;
+  const total = (slot: Slot) => ratesTotal(parsed(slot));
+  const ok = (slot: Slot) => RARITIES.every((r) => Number.isFinite(parsed(slot)[r]) && parsed(slot)[r] >= 0) && Math.abs(total(slot) - 100) < 1e-6;
   async function save() {
     setErr(null); setMsg(null);
-    const r = await callApi("PUT", "/api/gacha/admin/rates", { normal: parsed("normal"), guaranteed: parsed("guaranteed") });
+    const r = await callApi("PUT", "/api/gacha/admin/rates", { normal: parsed("normal"), guaranteed: parsed("guaranteed"), pity: parsed("pity") });
     if (r.ok) { setMsg("保存しました"); reload(); } else setErr(r.message);
   }
   return (
     <>
       <p className="text-xs text-muted">ユーザーの画面には確率を出していません。公開前に、確率の表示が必要かを確認してください。</p>
-      {(["normal", "guaranteed"] as const).map((slot) => (
-        <Card key={slot} title={slot === "normal" ? "通常の1回ぶん（％）" : "10連の最後の1枠（R以上確定・％）"}>
+      {(["normal", "guaranteed", "pity"] as const).map((slot) => (
+        <Card key={slot} title={slot === "normal" ? "通常の1回ぶん（％）" : slot === "guaranteed" ? "10連の最後の1枠（R以上確定・％）" : "天井（100回目。SSR以上確定・％）"}>
           <div className="grid grid-cols-5 gap-2">
             {RARITIES.map((r) => (
               <label key={r} className="flex flex-col items-center gap-1 text-xs font-bold">{r}
@@ -477,7 +491,58 @@ function RatesTab({ d, reload }: TabProps) {
       ))}
       <ErrorText message={err} />
       {msg && <p role="status" className="text-sm text-accent-strong">{msg}</p>}
-      <Button onClick={save} disabled={!ok("normal") || !ok("guaranteed")}>保存</Button>
+      <Button onClick={save} disabled={!ok("normal") || !ok("guaranteed") || !ok("pity")}>保存</Button>
+    </>
+  );
+}
+
+type MgCfg = { maxPlays: number; winBonus: number; games: Record<"catch" | "memory" | "timing", { perTicket: number; maxTickets: number }> };
+const MG_NAMES = { catch: "⭐ ほしキャッチ", memory: "🧠 おぼえてタップ", timing: "🎯 ぴったりストップ" } as const;
+/** ミニゲームのチケット（点数いくつで1枚か・1回の最大枚数・1日の回数・勝ちボーナス） */
+function GameTab() {
+  const [f, setF] = useState<Record<string, string> | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void callApi<{ config: MgCfg }>("GET", "/api/gacha/admin/minigame").then((r) => {
+      if (!alive) return;
+      if (!r.ok) { setErr(r.message); return; }
+      const c = r.data.config;
+      setF({ maxPlays: String(c.maxPlays), winBonus: String(c.winBonus), ...Object.fromEntries((["catch", "memory", "timing"] as const).flatMap((k) => [[`${k}P`, String(c.games[k].perTicket)], [`${k}M`, String(c.games[k].maxTickets)]])) });
+    });
+    return () => { alive = false; };
+  }, []);
+  if (!f) return <><ErrorText message={err} />{!err && <p className="py-6 text-center text-sm text-muted">読み込み中…</p>}</>;
+  async function save() {
+    setErr(null); setMsg(null);
+    const n = (k: string) => Number(f![k]);
+    const games = Object.fromEntries((["catch", "memory", "timing"] as const).map((k) => [k, { perTicket: n(`${k}P`), maxTickets: n(`${k}M`) }]));
+    const body = { maxPlays: n("maxPlays"), winBonus: n("winBonus"), games };
+    if (![body.maxPlays, body.winBonus, ...Object.values(games).flatMap((g) => [g.perTicket, g.maxTickets])].every(Number.isInteger)) { setErr("数字（整数）を入力してください"); return; }
+    const r = await callApi("PUT", "/api/gacha/admin/minigame", body);
+    if (r.ok) setMsg("保存しました"); else setErr(r.message);
+  }
+  const inp = (k: string, label: string, hint?: string) => <Field label={label} hint={hint}><input inputMode="numeric" className={inputClass} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></Field>;
+  return (
+    <>
+      <Card title="ミニゲーム全体">
+        <div className="flex flex-col gap-3">
+          {inp("maxPlays", "1日に遊べる回数（ゲームごと）")}
+          {inp("winBonus", "勝ちボーナスの枚数", "その日の合計点が高かった人に、翌日以降つきます（引き分けはふたりとも）。0で、なし")}
+        </div>
+      </Card>
+      {(["catch", "memory", "timing"] as const).map((k) => (
+        <Card key={k} title={MG_NAMES[k]}>
+          <div className="grid grid-cols-2 gap-3">
+            {inp(`${k}P`, "チケット1枚ぶんの点数", "この点数ごとに1枚")}
+            {inp(`${k}M`, "1回の最大枚数")}
+          </div>
+        </Card>
+      ))}
+      {msg && <p role="status" className="text-sm font-bold text-accent-strong">{msg}</p>}
+      <ErrorText message={err} />
+      <Button onClick={save}>保存</Button>
     </>
   );
 }
@@ -643,8 +708,50 @@ function AvatarTab({ d, reload }: TabProps) {
         <p className="mb-2 text-xs text-muted">みんなが最初から持っているパーツです。「初期装備」を押したパーツが、まだ着せ替えを保存していない人の見た目になります（同じカテゴリは1つだけ）。保存済みの人の見た目は変わりません。初期パーツは、使われていても削除できます（初期装備・着せ替え・コーデ・表情からも外れます）。</p>
         <div className="flex flex-col gap-3"><Parts d={d} reload={reload} starter /></div>
       </Card>
+      <MotionCard />
       <ExpressionsCard d={d} reload={reload} />
     </>
+  );
+}
+
+/** 連続ログイン何日で、アバターのどの動きが使えるようになるか */
+function MotionCard() {
+  const [f, setF] = useState<Record<string, string> | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void callApi<{ days: MotionDays }>("GET", "/api/gacha/admin/motion").then((r) => {
+      if (!alive) return;
+      if (r.ok) setF(Object.fromEntries(MOTION_STEPS.map((m) => [m.key, String(r.data.days[m.key])]))); else setErr(r.message);
+    });
+    return () => { alive = false; };
+  }, []);
+  async function save() {
+    if (!f) return;
+    setErr(null); setMsg(null);
+    const body = Object.fromEntries(MOTION_STEPS.map((m) => [m.key, Number(f[m.key])]));
+    if (!Object.values(body).every(Number.isInteger)) { setErr("数字（整数）を入力してください"); return; }
+    const r = await callApi("PUT", "/api/gacha/admin/motion", body);
+    if (r.ok) setMsg("保存しました"); else setErr(r.message);
+  }
+  return (
+    <Card title="連続ログインで増える動き">
+      <p className="mb-2 text-xs text-muted">連続ログインが何日になったら、その動きをするようになるかを決めます。上から順に、だんだん大きい日数にしてください。（画面には、日数や条件は出しません。連続ログインが途切れると、0日からやり直しです）</p>
+      <ErrorText message={err} />
+      {f ? (
+        <div className="flex flex-col gap-2">
+          {MOTION_STEPS.map((m) => (
+            <label key={m.key} className="flex items-center justify-between gap-3 text-sm">
+              <span className="min-w-0 flex-1">{m.label}</span>
+              <span className="flex shrink-0 items-center gap-1"><input inputMode="numeric" className={`${inputClass} w-20 text-center`} value={f[m.key]} onChange={(e) => setF({ ...f, [m.key]: e.target.value })} aria-label={`${m.label}の日数`} />日〜</span>
+            </label>
+          ))}
+          {msg && <p role="status" className="text-sm font-bold text-accent-strong">{msg}</p>}
+          <Button onClick={save}>保存</Button>
+        </div>
+      ) : !err && <p className="text-sm text-muted">読み込み中…</p>}
+    </Card>
   );
 }
 

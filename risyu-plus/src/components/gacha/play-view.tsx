@@ -6,6 +6,8 @@ import { Button, ErrorText } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
 import { playSfx } from "@/lib/sfx";
 import { renderResultImage } from "@/lib/gacha/result-image";
+import { GiftReveal } from "./gift-reveal";
+import { RARITIES } from "@/lib/gacha/engine";
 import { PartImg, RARITY_STYLE, useGachaHome, type Result } from "./gacha-shared";
 
 /** ガチャ中画面：引く前の確認 → 1つずつ出る演出 → 結果の一覧。再読み込みしても、勝手には引かない */
@@ -16,15 +18,16 @@ export function PlayView({ themeId, count }: { themeId: string; count: 1 | 10 })
   const [result, setResult] = useState<Result | null>(null);
   const [step, setStep] = useState(0);
   const [all, setAll] = useState(false);
+  const [intro, setIntro] = useState(false);   // ギフトボックスの演出中
   const requestId = useRef<string | null>(null);
   const theme = data?.themes.find((t) => t.id === themeId);
   const back = `/gacha/draw/${themeId}`;
   const curRarity = result?.pulls[step]?.rarity;
   useEffect(() => {
-    if (!curRarity) return;
+    if (!curRarity || intro) return;
     const t = setTimeout(() => playSfx(curRarity === "SECRET" ? "secret" : curRarity === "SSR" ? "ssr" : curRarity === "SR" ? "rare" : "ok"), 250);
     return () => clearTimeout(t);
-  }, [curRarity, step, result]);
+  }, [curRarity, step, result, intro]);
 
   async function doDraw() {
     if (!theme) return;
@@ -42,7 +45,7 @@ export function PlayView({ themeId, count }: { themeId: string; count: 1 | 10 })
       } catch { /* アルバムに保存できなくても続ける */ }
     })();
     playSfx("draw");
-    setStep(0); setAll(false); setResult(r.data);
+    setStep(0); setAll(false); setResult(r.data); setIntro(true);
     void load();
   }
 
@@ -51,8 +54,12 @@ export function PlayView({ themeId, count }: { themeId: string; count: 1 | 10 })
   const cost = count === 10 ? data.prices.ten : data.prices.single;
   const cur = result?.pulls[step];
 
+  // 演出は、引いた中でいちばんレアなものに合わせる（10連でも1回だけ）
+  const best = result ? result.pulls.reduce((m, p) => (RARITIES.indexOf(p.rarity) > RARITIES.indexOf(m) ? p.rarity : m), result.pulls[0].rarity) : null;
+
   return (
     <div className="flex min-h-[70vh] flex-col items-center justify-center gap-4 text-center">
+      {result && intro && best && <GiftReveal rarity={best} onDone={() => setIntro(false)} />}
       <ErrorText message={error} />
       {!result && (
         <>

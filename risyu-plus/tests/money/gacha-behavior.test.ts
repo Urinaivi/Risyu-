@@ -8,7 +8,7 @@ import { bootstrap, type Harness } from "./harness";
 describe("アバターの行動のきまり（純関数）", () => {
   it("連続日数 → 段階の境目", () => {
     const t = (n: number) => motionTier(n);
-    expect([t(0), t(1), t(7), t(8), t(20), t(21), t(40), t(41), t(60), t(61), t(79), t(80), t(99), t(100), t(364), t(365)]).toEqual([0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8]);
+    expect([t(0), t(1), t(7), t(8), t(20), t(21), t(40), t(41), t(60), t(61), t(79), t(80), t(99), t(100), t(364), t(365)]).toEqual([0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 4, 6, 6, 7, 7, 8]);
   });
   it("段階が低いうちは、できることが少ない。歩くのは段階4から", () => {
     expect(allowedActions(0, "home", 12)).toEqual([]);

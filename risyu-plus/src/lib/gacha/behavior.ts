@@ -1,17 +1,29 @@
 // アバターの行動のきまり（純関数）。画面の部品から切り離してあるので、テストできる。
 // 連続ログイン日数によって増える動きは、ここだけで決める。画面には、段階の名前・進み具合・条件を一切出さない。
 
+/** 動きが増える連続ログイン日数（管理者が決める）。段階1〜4・6〜8（段階5は、新しい動きが無いので、4と同じ） */
+export type MotionDays = { sway: number; gesture: number; peek: number; walk: number; twirl: number; dance: number; sparkle: number };
+export const MOTION_STEPS: { key: keyof MotionDays; tier: number; label: string }[] = [
+  { key: "sway", tier: 1, label: "ゆれる" },
+  { key: "gesture", tier: 2, label: "腕を振る・しぐさ・のびをする" },
+  { key: "peek", tier: 3, label: "ほかの画面からのぞく・すわる" },
+  { key: "walk", tier: 4, label: "画面の中を自由に歩く" },
+  { key: "twirl", tier: 6, label: "くるっと回る" },
+  { key: "dance", tier: 7, label: "おどる" },
+  { key: "sparkle", tier: 8, label: "きらきらする" },
+];
+export const DEFAULT_MOTION_DAYS: MotionDays = { sway: 1, gesture: 8, peek: 21, walk: 41, twirl: 80, dance: 100, sparkle: 365 };
+/** 日数は、段階が上がるほど大きくなければならない */
+export const motionDaysValid = (d: MotionDays): boolean => {
+  const v = MOTION_STEPS.map((m) => d[m.key]);
+  return v.every((n) => Number.isInteger(n) && n >= 1 && n <= 10000) && v.every((n, i) => i === 0 || n > v[i - 1]);
+};
+
 /** 連続ログイン日数 → 動きの段階（0〜8）。数字は内部だけで使う */
-export function motionTier(streak: number): number {
-  if (streak <= 0) return 0;      // 動かない
-  if (streak <= 7) return 1;      // 揺れる
-  if (streak <= 20) return 2;     // 腕を振る・仕草
-  if (streak <= 40) return 3;     // 他画面から顔をのぞかせる・画面内に座る
-  if (streak <= 60) return 4;     // 画面内を自由に移動
-  if (streak < 80) return 5;
-  if (streak < 100) return 6;     // 80日〜
-  if (streak < 365) return 7;     // 100日〜
-  return 8;                       // 365日〜
+export function motionTier(streak: number, days: MotionDays = DEFAULT_MOTION_DAYS): number {
+  let tier = 0;
+  for (const m of MOTION_STEPS) if (streak >= days[m.key]) tier = m.tier;
+  return streak <= 0 ? 0 : tier;
 }
 
 export type Action =

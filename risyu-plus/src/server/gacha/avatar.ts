@@ -7,7 +7,7 @@ import type { Category, Rarity } from "../../lib/gacha/engine";
 import { query, withTx, type Tx } from "../db";
 import { ApiError } from "../errors";
 import type { Layer, Placement } from "../../lib/gacha/avatar";
-import { motionTier } from "../../lib/gacha/behavior";
+import { DEFAULT_MOTION_DAYS, MOTION_STEPS, motionDaysValid, motionTier, type MotionDays } from "../../lib/gacha/behavior";
 import { ensureSeed, getSettings, rescueStatus } from "./service";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -73,11 +73,26 @@ export async function loadEquipment(q: Pick<Tx, "query">, userId: string) {
 // motion と rescue は、本人の分だけ返す。相手の分は、相手に見せない（内部の仕組みなので）
 export type AvatarView = { userId: string; nickname: string; avatarName: string | null; streak: number; layers: Layer[]; faces: Partial<Record<ExprKey, Layer[]>>; isMe: boolean; motion?: number; rescue?: { strokes: number; target: number } | null };
 
+const MOTION_KEY = "motion_days";
+/** 連続ログイン何日で、どの動きが増えるか（管理者が決める。決めていなければ、もとの日数） */
+export async function getMotionDays(): Promise<MotionDays> {
+  const r = await query<{ value: string }>(`select value from public.points_meta where key = $1`, [MOTION_KEY]);
+  try { const d = r[0] ? (JSON.parse(r[0].value) as MotionDays) : null; if (d && motionDaysValid(d)) return Object.fromEntries(MOTION_STEPS.map((m) => [m.key, d[m.key]])) as MotionDays; } catch { /* 壊れていたら、もとの日数 */ }
+  return DEFAULT_MOTION_DAYS;
+}
+export async function putMotionDays(d: MotionDays): Promise<MotionDays> {
+  if (!motionDaysValid(d)) throw new ApiError("bad_request", "日数は、上から順に、だんだん大きい整数（1〜10000）にしてください");
+  const v = Object.fromEntries(MOTION_STEPS.map((m) => [m.key, d[m.key]])) as MotionDays;
+  await query(`insert into public.points_meta (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value`, [MOTION_KEY, JSON.stringify(v)]);
+  return v;
+}
+
 export async function getAvatars(userId: string, now = new Date()): Promise<{ avatars: AvatarView[] }> {
   await ensureStarter();
   const parts = await allParts();
   const today = jstToday(now);
   const exprs = await loadExpressions();
+  const motionDays = await getMotionDays();
   const users = await query<{ id: string; nickname: string; role: string }>(`select id, nickname, role from public.users order by (id = $1) desc, role`, [userId]);
   const out: AvatarView[] = [];
   for (const u of users) {
@@ -89,7 +104,7 @@ export async function getAvatars(userId: string, now = new Date()): Promise<{ av
     out.push({
       userId: u.id, nickname: u.nickname, avatarName: a.name, streak, isMe: me, layers: layerList(a.equipment, (id) => parts.get(id)),
       faces: Object.fromEntries(exprs.map((x) => [x.key, layerList(applyFace(a.equipment, x.face, (id) => parts.get(id)), (id) => parts.get(id))])),
-      ...(me ? { motion: motionTier(streak), rescue: await rescueStatus({ query }, u.id, now) } : {}),
+      ...(me ? { motion: motionTier(streak, motionDays), rescue: await rescueStatus({ query }, u.id, now) } : {}),
     });
   }
   return { avatars: out };

@@ -157,6 +157,8 @@ export async function bootstrap(): Promise<Harness> {
     if (path === "/api/gacha/minigame") return gacha.gachaMiniStateHandler;
     if (path === "/api/gacha/minigame/start") return gacha.gachaMiniStartHandler;
     if (path === "/api/gacha/minigame/finish") return gacha.gachaMiniFinishHandler;
+    if (path === "/api/gacha/admin/minigame") return method === "GET" ? gacha.gachaMiniConfigGetHandler : gacha.gachaMiniConfigPutHandler;
+    if (path === "/api/gacha/admin/motion") return method === "GET" ? gacha.gachaMotionGetHandler : gacha.gachaMotionPutHandler;
     if (path === "/api/gacha/draw") return gacha.gachaDrawHandler;
     if (path === "/api/gacha/history") return gacha.gachaHistoryHandler;
     if (path === "/api/gacha/ledger") return gacha.gachaLedgerHandler;

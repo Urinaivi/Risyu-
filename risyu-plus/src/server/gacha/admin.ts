@@ -151,12 +151,14 @@ export async function deletePart(id: string) {
 }
 
 // ---------- 確率 ----------
-export async function putRates(rates: Rates) {
-  if (!ratesValid(rates.normal) || !ratesValid(rates.guaranteed)) throw new ApiError("bad_request", "確率の合計が100％になるように入力してください");
+export async function putRates(rates: Omit<Rates, "pity"> & { pity?: Rates["pity"] }) {
+  if (!ratesValid(rates.normal) || !ratesValid(rates.guaranteed) || (rates.pity && !ratesValid(rates.pity))) throw new ApiError("bad_request", "確率の合計が100％になるように入力してください");
   await withTx(async (tx) => {
-    for (const slot of ["normal", "guaranteed"] as const)
+    for (const slot of ["normal", "guaranteed", "pity"] as const) {
+      const t = rates[slot]; if (!t) continue;
       for (const r of RARITIES)
-        await tx.query(`insert into public.gacha_rates (slot, rarity, percent) values ($1,$2,$3) on conflict (slot, rarity) do update set percent = excluded.percent`, [slot, r, rates[slot][r]]);
+        await tx.query(`insert into public.gacha_rates (slot, rarity, percent) values ($1,$2,$3) on conflict (slot, rarity) do update set percent = excluded.percent`, [slot, r, t[r]]);
+    }
   });
 }
 

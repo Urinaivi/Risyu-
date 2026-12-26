@@ -36,7 +36,9 @@ export function useActor(o: { tier: number; screen: Screen; startX: number; star
   const [flash, setFlash] = useState<ExprKey | null>(null);
   const flashT = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const pokes = useRef<number[]>([]);
+  const grumpyUntil = useRef(0);   // つつきすぎておこったあとは、しばらく笑わない（すねたまま）
   const show = useCallback((k: ExprKey, ms: number, then?: () => void) => {
+    if ((k === "nico" || k === "fun") && Date.now() < grumpyUntil.current) return;
     clearTimeout(flashT.current); setFlash(k);
     flashT.current = setTimeout(() => { setFlash(null); then?.(); }, ms);
   }, []);
@@ -104,7 +106,8 @@ export function useActor(o: { tier: number; screen: Screen; startX: number; star
     onPointerDown: (e: PointerEvent<HTMLElement>) => {
       const now = Date.now();
       pokes.current = [...pokes.current.filter((t) => now - t < 2500), now];
-      if (pokes.current.length >= 5) { pokes.current = []; show("angry", 3000, () => show("sulk", 6000)); }
+      if (Date.now() < grumpyUntil.current) { /* すねている間は、さわっても笑わない */ }
+      else if (pokes.current.length >= 5) { pokes.current = []; grumpyUntil.current = Date.now() + 3000 + 10000; show("angry", 3000, () => show("sulk", 10000)); }
       else show("nico", 1800);   // さわられただけでも、にこっとする
       dragging.current = true; counter.current.reset(); counter.current.move(e.clientX); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* 対応していない端末 */ } },
     onPointerMove: (e: PointerEvent<HTMLElement>) => {

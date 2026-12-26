@@ -58,7 +58,7 @@ export function GachaView() {
       {themes.map((t) => (
         <Link key={t.id} href={`/gacha/draw/${t.id}`} className="block rounded-3xl active:translate-y-px" aria-label={`${t.name}の詳細を見る`}>
           <Card>
-            {t.imagePath && <img src={t.imagePath} alt="" className="mb-2 max-h-40 w-full rounded-2xl object-cover" />}
+            {t.imagePath && <img src={t.imagePath} alt="" className="mb-2 aspect-[1672/941] w-full rounded-2xl object-contain" />}
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h2 className="text-base font-bold text-primary">{t.name}</h2>

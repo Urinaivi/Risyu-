@@ -31,7 +31,7 @@ export const BAND: Record<Category, { band: number; byEquipOrder: boolean }> = {
   top: { band: 30, byEquipOrder: true },         // 服どうしは、着けた順（新しいほど手前）
   bottom: { band: 30, byEquipOrder: true },
   onepiece: { band: 30, byEquipOrder: true },
-  shoes: { band: 40, byEquipOrder: false },      // 足に重ねる
+  shoes: { band: 25, byEquipOrder: false },      // 足に重ねる（トップス・ボトムス・ワンピースより下）
   cheek: { band: 50, byEquipOrder: false },      // 顔の基準位置
   eyes: { band: 51, byEquipOrder: false },
   brow: { band: 52, byEquipOrder: false },

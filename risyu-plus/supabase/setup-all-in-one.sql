@@ -1570,4 +1570,17 @@ alter table public.gacha_ledger add constraint gacha_ledger_reason_check
   check (reason in ('draw_single', 'draw_ten', 'duplicate', 'login', 'login_milestone', 'quest', 'quest_all', 'admin', 'event', 'sale', 'minigame', 'minigame_win'));
 insert into app_internal.migrations (version, name, checksum) values ('20261222000200', '20261222000200_gacha_minigame.sql', 'd48fe2815ef8a0e28ca7b114b91f471ce6be449eca5c4921836b1c6a6c9a3935');
 
+-- ===== 20261224000100_minigame_games.sql =====
+-- ミニゲームを3種類にする（ほしキャッチ・おぼえてタップ・ぴったりストップ）
+alter table public.gacha_minigame_plays add column game text not null default 'catch' check (game in ('catch', 'memory', 'timing'));
+drop index if exists public.gacha_minigame_plays_user_day;
+create index gacha_minigame_plays_user_day on public.gacha_minigame_plays (user_id, day, game);
+insert into app_internal.migrations (version, name, checksum) values ('20261224000100', '20261224000100_minigame_games.sql', '241d2b962f447d47c15afca88fa01ba0d0ef0e13e7106a88bbaffe1da83c125c');
+
+-- ===== 20261224000200_gacha_rates_pity.sql =====
+-- 天井（100回目）の確率も、管理画面で決められるようにする（SSR・SECRETなど）
+alter table public.gacha_rates drop constraint gacha_rates_slot_check;
+alter table public.gacha_rates add constraint gacha_rates_slot_check check (slot in ('normal', 'guaranteed', 'pity'));
+insert into app_internal.migrations (version, name, checksum) values ('20261224000200', '20261224000200_gacha_rates_pity.sql', '0d15fd67029756259dc1a995f6cd53bf3ee992b3f448c9332f58bc1887bbd4d1');
+
 commit;

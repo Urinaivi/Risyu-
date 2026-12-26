@@ -10,7 +10,7 @@ export const CATEGORIES: Category[] = ["back_hair", "front_hair", "eyes", "brow"
 
 export type Item = { id: string; themeId: string; name: string; category: Category; rarity: Rarity };
 export type RateTable = Record<Rarity, number>;
-export type Rates = { normal: RateTable; guaranteed: RateTable }; // guaranteed = 10連最終枠（R以上）
+export type Rates = { normal: RateTable; guaranteed: RateTable; pity: RateTable }; // guaranteed = 10連最終枠（R以上）／pity = 天井（SSR以上）
 export type Rng = () => number; // [0,1)
 
 export const PRICE_SINGLE = 100;
@@ -19,6 +19,7 @@ export const PITY_LIMIT = 100;
 export const DEFAULT_RATES: Rates = {
   normal: { N: 60, R: 28, SR: 8.9, SSR: 3, SECRET: 0.1 },
   guaranteed: { N: 0, R: 80, SR: 16.8, SSR: 3, SECRET: 0.2 },
+  pity: { N: 0, R: 0, SR: 0, SSR: 99, SECRET: 1 },
 };
 
 export const ratesTotal = (t: RateTable): number => RARITIES.reduce((s, r) => s + t[r], 0);
@@ -50,7 +51,7 @@ function pickRarity(table: RateTable, available: Set<Rarity>, rng: Rng, min: Rar
 
 /**
  * 1回分の抽選。pityCount は「前回の確定SSR以降に引いた回数」（全テーマ共通）。
- * - 100回目はSSR確定。リセットされるのはそのときだけ（通常のSSRではリセットしない）。
+ * - 100回目はSSR以上確定（SSR99％・SECRET1％など、管理者が決める）。リセットされるのはそのときだけ（通常のSSRではリセットしない）。
  * - 10連の最終枠はR以上確定。SSR確定と重なったらSSR確定が優先。
  */
 export function drawOne(items: Item[], rates: Rates, rng: Rng, state: { pityCount: number; lastSlotOfTen: boolean }) {
@@ -62,7 +63,7 @@ export function drawOne(items: Item[], rates: Rates, rng: Rng, state: { pityCoun
   let guarantee: Guarantee = "none";
   if (n >= PITY_LIMIT) {
     guarantee = "pity";
-    rarity = available.has("SSR") ? "SSR" : pickRarity(rates.guaranteed, available, rng, "SSR");
+    rarity = pickRarity(rates.pity, available, rng, "SSR");   // 天井の確率（SSR以上）で決める
   } else if (state.lastSlotOfTen) {
     guarantee = "rplus";
     rarity = pickRarity(rates.guaranteed, available, rng, "R");

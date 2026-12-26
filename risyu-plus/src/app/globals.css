@@ -115,3 +115,9 @@ body {
 .av-look, .av-peek { animation: av-bob 1.2s ease-in-out 2 }
 .av-fx { animation: av-float 1.3s ease-out both }
 @media (prefers-reduced-motion: reduce) { .av-idle, .av-sway, .av-gesture, .av-wave, .av-stretch, .av-walk, .av-twirl, .av-dance, .av-look, .av-peek, .av-fx { animation: none } .av-fx { opacity: 0 } }
+
+/* ガチャ演出（ギフトボックス）のバナー */
+@keyframes gift-ban { 0% { opacity: 0; transform: translateY(-50%) scale(3) } 12% { opacity: 1; transform: translateY(-50%) scale(1) } 85% { opacity: 1 } 100% { opacity: 0; transform: translateY(-50%) scale(1.15) } }
+@keyframes gift-rb { to { background-position: 300% 0 } }
+.gift-ban { opacity: 0; transform: translateY(-50%); animation: gift-ban 1.8s ease-out forwards }
+.gift-ban-b { background: linear-gradient(90deg, #ff8fc8, #ffd54a, #8fe1ff, #c58bff, #ff8fc8); background-size: 300%; -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 14px #fff) drop-shadow(0 4px 0 rgba(0, 0, 0, .35)); animation: gift-rb 1s linear infinite }
