@@ -67,7 +67,7 @@ export function ArtPad({ kind, onResult }: { kind: string; onResult: (score: num
   return (
     <div className="select-none">
       <p className="mb-1 text-sm font-bold">点線をなぞって、模様をえがこう（{Math.min(tries + 1, MAX)} / {MAX} 回目）</p>
-      <svg ref={box} viewBox="0 0 1 1" className="mx-auto aspect-square w-full max-w-[320px] touch-none rounded-full border-4 border-[#c8a27a] bg-[#7b4a2b]"
+      <svg ref={box} viewBox="0 0 1 1" className="mx-auto aspect-square w-full max-w-[320px] touch-none landscape:max-h-[48vh] landscape:w-auto rounded-full border-4 border-[#c8a27a] bg-[#7b4a2b]"
         onPointerDown={(e) => { if (score !== null) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); drawing.current = true; setPts([pt(e)]); }}
         onPointerMove={(e) => { if (drawing.current) setPts((p) => [...p, pt(e)]); }}
         onPointerUp={() => { if (!drawing.current) return; drawing.current = false; const s = artScore(pts, kind); setScore(s); setTries((t) => t + 1); playSfx(s >= 80 ? "perfect" : s >= 50 ? "pop" : "miss"); onResult(s); }}>
