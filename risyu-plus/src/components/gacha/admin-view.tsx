@@ -499,7 +499,7 @@ function RatesTab({ d, reload }: TabProps) {
 type MgCfg = { maxPlays: number; winBonus: number; games: Record<"catch" | "memory" | "timing", { perTicket: number; maxTickets: number }> };
 const MG_NAMES = { catch: "⭐ ほしキャッチ", memory: "🧠 おぼえてタップ", timing: "🎯 ぴったりストップ" } as const;
 /** ミニゲームのチケット（点数いくつで1枚か・1回の最大枚数・1日の回数・勝ちボーナス） */
-function GameTab() {
+export function GameTab() {
   const [f, setF] = useState<Record<string, string> | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);

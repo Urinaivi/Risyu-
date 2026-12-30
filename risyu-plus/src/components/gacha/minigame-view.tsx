@@ -6,6 +6,7 @@ import { callApi } from "@/lib/api-client";
 import { showTicketGet } from "@/lib/gacha/ticket-popup";
 import { CATCH, TIMING, barPos, comboBonus, hitPoints, type GameKey, type Hit, type Stop } from "@/lib/gacha/minigame";
 import { playSfx } from "@/lib/sfx";
+import type { BaristaState } from "@/lib/gacha/barista-types";
 
 type DayResult = { day: string; me: number | null; partner: number | null; outcome: "win" | "lose" | "tie" | "none" };
 type GameInfo = { key: GameKey; label: string; icon: string; rule: string; used: number; left: number; best: number | null; high: number | null; partnerHigh: number | null; perTicket: number; maxTickets: number };
@@ -26,15 +27,18 @@ const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 const OUT = { win: "勝ち 🎉", lose: "負け", tie: "引き分け", none: "—" } as const;
 
 /** ミニゲーム「ほしキャッチ」：光ったマスをすばやくタッチ！ふたりで点数を競って、ガチャチケットをゲット */
-export function MiniGameView() {
+export function MiniGameView({ isAdmin = false }: { isAdmin?: boolean }) {
   const [st, setSt] = useState<State | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [play, setPlay] = useState<Started | null>(null);
   const [fin, setFin] = useState<Finished | null>(null);
+  const [ba, setBa] = useState<BaristaState | null>(null);
   const load = useCallback(async () => {
     const r = await callApi<State>("GET", "/api/gacha/minigame");
     if (r.ok) { setSt(r.data); setErr(null); if (r.data.settled > 0) showTicketGet(r.data.settled, "勝ちボーナス"); } else setErr(r.message);
+    const b = await callApi<BaristaState>("GET", "/api/gacha/barista");
+    if (b.ok) { setBa(b.data); if (b.data.settled > 0) showTicketGet(b.data.settled, "バリスタの勝ちボーナス"); }
   }, []);
   useEffect(() => { const t = setTimeout(() => void load(), 0); return () => clearTimeout(t); }, [load]);
 
@@ -54,7 +58,10 @@ export function MiniGameView() {
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-xl font-bold text-primary">🎮 ミニゲーム</h1>
-        <Link href="/gacha" className="flex min-h-11 items-center rounded-full border border-border bg-surface px-4 text-sm font-bold">← ガチャへ</Link>
+        <div className="flex items-center gap-2">
+          {isAdmin && <Link href="/gacha/minigame/admin" className="flex min-h-11 items-center rounded-full border border-border bg-surface px-4 text-sm font-bold">⚙️ 管理</Link>}
+          <Link href="/gacha" className="flex min-h-11 items-center rounded-full border border-border bg-surface px-4 text-sm font-bold">← ガチャへ</Link>
+        </div>
       </div>
       <ErrorText message={err} />
       {fin && (() => {
@@ -71,6 +78,18 @@ export function MiniGameView() {
           </div>
         );
       })()}
+      {ba && (
+        <Card title="☕ バリスタEveryday">
+          <p className="text-sm">お客さんのお話をきいて、ぴったりのコーヒーを作ろう。1回に1人、1日 {ba.maxPlays} 回まで。ランクが上がると、新しい材料が使えるよ。</p>
+          <div className="mt-2 grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-xl bg-accent-soft/60 p-2"><p className="text-[11px] text-muted">ランク</p><p className="text-lg font-extrabold">{ba.rank}</p></div>
+            <div className="rounded-xl bg-accent-soft/60 p-2"><p className="text-[11px] text-muted">あなたの最高</p><p className="text-lg font-extrabold">{ba.high ?? "—"}<span className="text-xs"> 点</span></p></div>
+            <div className="rounded-xl bg-accent-soft/60 p-2"><p className="text-[11px] text-muted">{ba.partner?.nickname ?? "相手"}の最高</p><p className="text-lg font-extrabold">{ba.partnerHigh ?? "—"}<span className="text-xs"> 点</span></p></div>
+          </div>
+          <p className="mt-2 text-xs text-muted">今日の最高 {ba.best ?? "—"} 点（その日の最高の満足度で勝負）／のこり {ba.left} 回</p>
+          <Link href="/gacha/minigame/barista" className="mt-3 flex min-h-12 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-text">{ba.play ? "つづきから接客する" : ba.left > 0 ? "あそぶ！" : "今日はおしまい（図鑑・成績を見る）"}</Link>
+        </Card>
+      )}
       {st && (
         <>
           <Card title="ルール">

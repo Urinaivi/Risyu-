@@ -7,6 +7,7 @@ import * as ad from "../gacha/admin";
 import { query } from "../db";
 import * as g from "../gacha/service";
 import * as mg from "../gacha/minigame";
+import * as ba from "../gacha/barista";
 
 const Count = z.object({
   themeId: z.string().min(1).max(40),
@@ -324,4 +325,44 @@ export const gachaMotionGetHandler = api(async (req) => {
 export const gachaMotionPutHandler = api(async (req) => {
   await requireSession(req, { write: true, admin: true });
   return json({ days: await av.putMotionDays(await readJson(req, MotionBody)) });
+});
+
+// ---- バリスタEveryday ----
+export const gachaBaristaStateHandler = api(async (req) => {
+  const s = await requireSession(req);
+  return json(await ba.getState(s.user.id));
+});
+export const gachaBaristaStartHandler = api(async (req) => {
+  const s = await requireSession(req, { write: true });
+  await readJson(req, z.object({}));
+  return json(await ba.startPlay(s.user.id), 201);
+});
+export const gachaBaristaAskHandler = api(async (req) => {
+  const s = await requireSession(req, { write: true });
+  const b = await readJson(req, z.object({ playId: z.string().uuid({ error: "接客の指定が正しくありません" }), question: z.string().min(1).max(20) }));
+  return json(await ba.ask(s.user.id, b.playId, b.question));
+});
+const Pct = z.number().min(0).max(100);
+export const gachaBaristaFinishHandler = api(async (req) => {
+  const s = await requireSession(req, { write: true });
+  const id = z.string().min(1).max(30);
+  const b = await readJson(req, z.object({
+    playId: z.string().uuid({ error: "接客の指定が正しくありません" }),
+    drink: z.object({ base: id, bean: id, grind: id, ext: id, milk: id, syrup: id, topping: id, art: id, sugar: z.union([z.literal(0), z.literal(1), z.literal(2)]), extractPos: Pct, milkPos: Pct, temp: Pct }),
+    ops: z.object({ grind: Pct, art: Pct }),
+  }), 4 * 1024);
+  return json(await ba.finishPlay(s.user.id, b.playId, b.drink, b.ops));
+});
+const CfgBody = z.object({
+  maxPlays: z.number().int().min(1).max(50), winBonus: z.number().int().min(0).max(1000),
+  expAt: z.array(z.number().int().min(0).max(1_000_000)).length(10), baseSalary: z.array(z.number().int().min(0).max(1000)).length(10),
+  bonus: z.object({ S: z.number().int().min(0).max(1000), A: z.number().int().min(0).max(1000), B: z.number().int().min(0).max(1000), C: z.number().int().min(0).max(1000), D: z.number().int().min(0).max(1000) }),
+});
+export const gachaBaristaConfigGetHandler = api(async (req) => {
+  await requireSession(req, { admin: true });
+  return json({ config: await ba.getConfig() });
+});
+export const gachaBaristaConfigPutHandler = api(async (req) => {
+  await requireSession(req, { write: true, admin: true });
+  return json({ config: await ba.putConfig(await readJson(req, CfgBody)) });
 });
