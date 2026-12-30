@@ -51,30 +51,33 @@ export async function startPlay(userId: string, game: GameKey, now = new Date())
     if (n >= cfg.maxPlays) throw new ApiError("conflict", `「${GAMES[game].label}」は、今日は${cfg.maxPlays}回まで遊べます。また明日！`);
     const id = (await tx.query<{ id: string }>(`insert into public.gacha_minigame_plays (user_id, day, started_at, game) values ($1,$2,$3,$4) returning id`, [userId, day, now, game]))[0].id;
     const out: Started = { playId: id, day, game, left: cfg.maxPlays - n - 1 };
-    if (game === "catch") { const pl = catchPlan(day); out.catch = { rounds: CATCH.ROUNDS, stepMs: CATCH.STEP_MS, showMs: CATCH.SHOW_MS, cells: CATCH.CELLS, targets: pl.map((r) => r.t), decoys: pl.map((r) => r.d) }; }
-    else if (game === "memory") out.memory = { cells: MEMORY.CELLS, seq: memorySeq(day), showMs: MEMORY.SHOW_MS, gapMs: MEMORY.GAP_MS };
-    else out.timing = { rounds: timingPlan(day) };
+    if (game === "catch") { const pl = catchPlan(day, n); out.catch = { rounds: CATCH.ROUNDS, stepMs: CATCH.STEP_MS, showMs: CATCH.SHOW_MS, cells: CATCH.CELLS, targets: pl.map((r) => r.t), decoys: pl.map((r) => r.d) }; }
+    else if (game === "memory") out.memory = { cells: MEMORY.CELLS, seq: memorySeq(day, n), showMs: MEMORY.SHOW_MS, gapMs: MEMORY.GAP_MS };
+    else out.timing = { rounds: timingPlan(day, n) };
     return out;
   });
 }
 
-export async function finishPlay(userId: string, playId: string, payload: Payload, now = new Date()): Promise<{ score: number; tickets: number; best: number; balance: number; game: GameKey }> {
+export async function finishPlay(userId: string, playId: string, payload: Payload, now = new Date()): Promise<{ score: number; tickets: number; best: number; balance: number; game: GameKey; prevHigh: number; newHigh: boolean }> {
   return withTx(async (tx) => {
     const w = await lockWallet(tx, userId);
-    const p = (await tx.query<{ day: string; started_at: Date; finished_at: Date | null; game: GameKey }>(
-      `select to_char(day,'YYYY-MM-DD') as day, started_at, finished_at, game from public.gacha_minigame_plays where id=$1 and user_id=$2 for update`, [playId, userId]))[0];
+    const p = (await tx.query<{ day: string; started_at: Date; finished_at: Date | null; game: GameKey; n: number }>(
+      `select to_char(day,'YYYY-MM-DD') as day, started_at, finished_at, game,
+              (select count(*)::int from public.gacha_minigame_plays o where o.user_id = m.user_id and o.day = m.day and o.game = m.game and (o.started_at, o.id) < (m.started_at, m.id)) as n
+         from public.gacha_minigame_plays m where id=$1 and user_id=$2 for update`, [playId, userId]))[0];
     if (!p) throw new ApiError("not_found", "このゲームが見つかりません");
     if (p.finished_at) throw new ApiError("conflict", "このゲームは、もう終わっています");
     const elapsed = now.getTime() - p.started_at.getTime();
     if (elapsed < minElapsedMs(p.game, payload)) throw new ApiError("bad_request", "ゲームの記録が正しくありません");
     if (elapsed > 10 * 60_000) throw new ApiError("conflict", "時間がたちすぎて、記録できませんでした");
     const cfg = await getConfig(tx);
-    const score = scoreOf(p.game, p.day, payload);
+    const score = scoreOf(p.game, p.day, p.n, payload);
+    const prevHigh = (await tx.query<{ b: number | null }>(`select max(score)::int as b from public.gacha_minigame_plays where user_id=$1 and game=$2 and finished_at is not null`, [userId, p.game]))[0].b ?? 0;
     const tickets = ticketsForScore(cfg.games[p.game], score);
     await tx.query(`update public.gacha_minigame_plays set finished_at=$2, score=$3, tickets=$4 where id=$1`, [playId, now, score, tickets]);
     await grant(tx, userId, w, tickets, "minigame", `mg:${playId}`);
     const best = (await tx.query<{ b: number }>(`select max(score)::int as b from public.gacha_minigame_plays where user_id=$1 and day=$2 and game=$3`, [userId, p.day, p.game]))[0].b ?? score;
-    return { score, tickets, best, balance: w.tickets, game: p.game };
+    return { score, tickets, best, balance: w.tickets, game: p.game, prevHigh, newHigh: score > prevHigh };
   });
 }
 
@@ -91,7 +94,7 @@ const outcomeOf = (me: number | null, pa: number | null): DayResult["outcome"] =
 
 export type MiniState = {
   today: string; tickets: number; max: number; best: number | null; winBonus: number;
-  games: { key: GameKey; label: string; icon: string; rule: string; used: number; left: number; best: number | null; perTicket: number; maxTickets: number }[];
+  games: { key: GameKey; label: string; icon: string; rule: string; used: number; left: number; best: number | null; high: number | null; partnerHigh: number | null; perTicket: number; maxTickets: number }[];
   partner: { nickname: string; best: number | null; played: number } | null;
   results: DayResult[]; wins: { me: number; partner: number }; settled: number;
 };
@@ -116,9 +119,11 @@ export async function getState(userId: string, now = new Date()): Promise<MiniSt
   });
   const b = await bests({ query }, from);
   const mine = await query<{ game: GameKey; n: number; b: number | null }>(`select game, count(*)::int as n, max(score)::int as b from public.gacha_minigame_plays where user_id=$1 and day=$2 group by game`, [userId, today]);
+  const highs = await query<{ user_id: string; game: GameKey; b: number }>(`select user_id, game, max(score)::int as b from public.gacha_minigame_plays where finished_at is not null group by user_id, game`);
+  const high = (uid: string | undefined, k: GameKey) => (uid ? highs.find((x) => x.user_id === uid && x.game === k)?.b ?? null : null);
   const games = GAME_KEYS.map((k) => {
     const m = mine.find((x) => x.game === k);
-    return { key: k, label: GAMES[k].label, icon: GAMES[k].icon, rule: GAMES[k].rule, used: m?.n ?? 0, left: Math.max(0, cfg.maxPlays - (m?.n ?? 0)), best: m?.b ?? null, perTicket: cfg.games[k].perTicket, maxTickets: cfg.games[k].maxTickets };
+    return { key: k, label: GAMES[k].label, icon: GAMES[k].icon, rule: GAMES[k].rule, used: m?.n ?? 0, left: Math.max(0, cfg.maxPlays - (m?.n ?? 0)), best: m?.b ?? null, high: high(userId, k), partnerHigh: high(other?.id, k), perTicket: cfg.games[k].perTicket, maxTickets: cfg.games[k].maxTickets };
   });
   const results: DayResult[] = [];
   const wins = { me: 0, partner: 0 };

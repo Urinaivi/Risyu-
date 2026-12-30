@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { playSfx } from "@/lib/sfx";
+import { showTicketGet } from "@/lib/gacha/ticket-popup";
 import { callApi } from "@/lib/api-client";
 import { ErrorText } from "@/components/ui";
 
@@ -12,8 +12,8 @@ export function QuestsCard({ quests, allBonusGranted, onChanged }: { quests: Que
   const [error, setError] = useState<string | null>(null);
   async function claim(id: string) {
     setError(null);
-    const r = await callApi("POST", "/api/gacha/quests/claim", { quest: id });
-    if (!r.ok) setError(r.message); else { playSfx("coin"); onChanged(); }
+    const r = await callApi<{ reward: number; allBonus: number }>("POST", "/api/gacha/quests/claim", { quest: id });
+    if (!r.ok) setError(r.message); else { showTicketGet(r.data.reward + r.data.allBonus, r.data.allBonus > 0 ? "クエスト全部達成ボーナスつき！" : "クエストたっせい！"); onChanged(); }
   }
   return (
     <section aria-label="今日のクエスト" className="rounded-2xl border-2 border-[#f4a9c6] bg-white p-3 shadow-[0_3px_0_#f4a9c6]">

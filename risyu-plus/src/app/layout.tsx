@@ -9,9 +9,14 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "Risyu+", statusBarStyle: "default" },
 };
 
+import { NoZoom } from "@/components/no-zoom";
+import { TicketPopup } from "@/components/ticket-popup";
+
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
   themeColor: "#f08fae",
 };
 
@@ -20,7 +25,7 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="ja">
-      <body className="bg-bg text-text antialiased">{children}</body>
+      <body className="bg-bg text-text antialiased" style={{ touchAction: "manipulation" }}>{children}<NoZoom /><TicketPopup /></body>
     </html>
   );
 }

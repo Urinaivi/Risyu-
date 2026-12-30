@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
+import { playSfx } from "@/lib/sfx";
 import { AvatarStack } from "./avatar-stack";
 import { CANVAS_H, CANVAS_W, type ExprKey, type Layer } from "@/lib/gacha/avatar";
 import { StrokeCounter, canRoam, nextDelayMs, pickAction, pickEffect, type Action, type Screen } from "@/lib/gacha/behavior";
@@ -36,6 +37,7 @@ export function useActor(o: { tier: number; screen: Screen; startX: number; star
   const [flash, setFlash] = useState<ExprKey | null>(null);
   const flashT = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const pokes = useRef<number[]>([]);
+  const lastNico = useRef(0);
   const grumpyUntil = useRef(0);   // つつきすぎておこったあとは、しばらく笑わない（すねたまま）
   const show = useCallback((k: ExprKey, ms: number, then?: () => void) => {
     if ((k === "nico" || k === "fun") && Date.now() < grumpyUntil.current) return;
@@ -107,7 +109,7 @@ export function useActor(o: { tier: number; screen: Screen; startX: number; star
       const now = Date.now();
       pokes.current = [...pokes.current.filter((t) => now - t < 2500), now];
       if (Date.now() < grumpyUntil.current) { /* すねている間は、さわっても笑わない */ }
-      else if (pokes.current.length >= 5) { pokes.current = []; grumpyUntil.current = Date.now() + 3000 + 10000; show("angry", 3000, () => show("sulk", 10000)); }
+      else if (pokes.current.length >= 5) { pokes.current = []; grumpyUntil.current = Date.now() + 3000 + 10000; playSfx("angry"); show("angry", 3000, () => { playSfx("sulk"); show("sulk", 10000); }); }
       else show("nico", 1800);   // さわられただけでも、にこっとする
       dragging.current = true; counter.current.reset(); counter.current.move(e.clientX); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* 対応していない端末 */ } },
     onPointerMove: (e: PointerEvent<HTMLElement>) => {
@@ -115,6 +117,7 @@ export function useActor(o: { tier: number; screen: Screen; startX: number; star
       if (counter.current.move(e.clientX) > 0) {
         spawn(pickEffect(Math.random));
         pokes.current = [];
+        if (Date.now() >= grumpyUntil.current && Date.now() - lastNico.current > 700) { lastNico.current = Date.now(); playSfx("nico"); }
         show("nico", 2500);
         pending.current += 1;
         clearTimeout(flushT.current);

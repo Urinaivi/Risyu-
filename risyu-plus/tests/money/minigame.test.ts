@@ -69,13 +69,24 @@ describe("ミニゲーム：API", () => {
     await h.q(`update public.gacha_minigame_plays set started_at = now() - interval '60 seconds' where id=$1`, [s.body.playId]);
     const f = await h.call(h.me, "POST", "/api/gacha/minigame/finish", { playId: s.body.playId, hits: perfectCatch(today) });
     expect(f.status).toBe(200);
-    const want = perfectCatch(today).reduce((a, x) => a + hitPoints(x.ms), 0);
-    expect(f.body).toMatchObject({ score: want, tickets: ticketsForScore(DEFAULT_CONFIG.games.catch, want), best: want, game: "catch" });
+    const want = scoreCatch(today, perfectCatch(today));
+    expect(want).toBeGreaterThan(perfectCatch(today).reduce((a, x) => a + hitPoints(x.ms), 0));   // コンボ分が上乗せされる
+    expect(f.body).toMatchObject({ score: want, tickets: ticketsForScore(DEFAULT_CONFIG.games.catch, want), best: want, game: "catch", prevHigh: 0, newHigh: true });
     expect(await wallet(h.me.id)).toBe(before + f.body.tickets);
     expect((await h.call(h.me, "POST", "/api/gacha/minigame/finish", { playId: s.body.playId, hits: perfectCatch(today) })).status).toBe(409);
     expect((await h.call(h.partner, "POST", "/api/gacha/minigame/finish", { playId: s.body.playId, hits: [] })).status).toBe(404);
-    await h.call(h.me, "POST", "/api/gacha/minigame/start", { game: "catch" });
-    await h.call(h.me, "POST", "/api/gacha/minigame/start", { game: "catch" });
+    const s2 = await h.call(h.me, "POST", "/api/gacha/minigame/start", { game: "catch" });
+    expect(s2.body.catch.targets).toEqual(catchPlan(today, 1).map((r) => r.t));   // 2回目は、ちがう並び
+    expect(s2.body.catch.targets).not.toEqual(s.body.catch.targets);
+    const s3 = await h.call(h.me, "POST", "/api/gacha/minigame/start", { game: "catch" });
+    expect(s3.body.catch.targets).toEqual(catchPlan(today, 2).map((r) => r.t));
+    // 2回目：点が低ければハイスコア更新ではない
+    await h.q(`update public.gacha_minigame_plays set started_at = now() - interval '60 seconds' where id=$1`, [s2.body.playId]);
+    const f2 = await h.call(h.me, "POST", "/api/gacha/minigame/finish", { playId: s2.body.playId, hits: [] });
+    expect(f2.body).toMatchObject({ score: 0, prevHigh: want, newHigh: false });
+    const g = (await h.call(h.me, "GET", "/api/gacha/minigame")).body.games.find((x: { key: string }) => x.key === "catch");
+    expect(g.high).toBe(want);
+    expect(g.partnerHigh).toBeNull();
     expect((await h.call(h.me, "POST", "/api/gacha/minigame/start", { game: "catch" })).status).toBe(409);
     expect((await h.call(h.me, "POST", "/api/gacha/minigame/start", { game: "memory" })).status).toBe(201);   // 別のゲームは、まだ遊べる
     expect((await h.call(h.me, "POST", "/api/gacha/minigame/start", { game: "catch" }, { csrf: null })).status).toBe(403);
@@ -84,6 +95,7 @@ describe("ミニゲーム：API", () => {
   it("おぼえてタップ・ぴったりストップも、記録からサーバーが点数を出す", async () => {
     const m = await h.call(h.partner, "POST", "/api/gacha/minigame/start", { game: "memory" });
     expect(m.body.memory.seq).toEqual(memorySeq(today));
+    expect(memorySeq(today, 1)).not.toEqual(memorySeq(today, 0));
     await h.q(`update public.gacha_minigame_plays set started_at = now() - interval '60 seconds' where id=$1`, [m.body.playId]);
     const fm = await h.call(h.partner, "POST", "/api/gacha/minigame/finish", { playId: m.body.playId, taps: perfectMemory(today) });
     expect(fm.body).toMatchObject({ score: 550, game: "memory", tickets: ticketsForScore(DEFAULT_CONFIG.games.memory, 550) });

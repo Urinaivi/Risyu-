@@ -2,6 +2,7 @@ import { PullToRefresh } from "@/components/pull-to-refresh";
 import { redirect } from "next/navigation";
 import { BottomNav, TopBar } from "@/components/app-nav";
 import { SfxProvider } from "@/components/sfx-provider";
+import { PeekAvatar } from "@/components/peek-avatar";
 import { PwaSupport } from "@/components/pwa";
 import { CsrfProvider } from "@/components/csrf-provider";
 import { getCurrentUser } from "@/server/auth/current";
@@ -26,6 +27,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <PullToRefresh />
       <main className="mx-auto w-full max-w-2xl px-4 pb-36 pt-6 sm:pb-8">{children}
       </main>
+      <PeekAvatar />
       <BottomNav />
       </div>
       </PeopleProvider>

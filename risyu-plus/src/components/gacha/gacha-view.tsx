@@ -1,5 +1,6 @@
 /* eslint-disable @next/next/no-img-element */
 "use client";
+import { showTicketGet } from "@/lib/gacha/ticket-popup";
 import Link from "next/link";
 import { useState } from "react";
 import { Button, Card, ErrorText, Modal } from "@/components/ui";
@@ -42,7 +43,7 @@ export function GachaView() {
         <Card key={e.id}>
           <div className="flex items-center justify-between gap-2">
             <p className="text-sm font-bold">🎁 {e.name}のプレゼント（＋{e.tickets.toLocaleString("ja-JP")}）</p>
-            <button type="button" className="btn btn-sm rounded-full bg-accent px-3 py-1 text-xs font-bold text-white" onClick={async () => { const r = await callApi("POST", `/api/gacha/events/${e.id}/claim`, {}); if (!r.ok) setError(r.message); void load(); }}>受け取る</button>
+            <button type="button" className="btn btn-sm rounded-full bg-accent px-3 py-1 text-xs font-bold text-white" onClick={async () => { const r = await callApi<{ tickets: number }>("POST", `/api/gacha/events/${e.id}/claim`, {}); if (!r.ok) setError(r.message); else showTicketGet(r.data.tickets, `${e.name}のプレゼント`); void load(); }}>受け取る</button>
           </div>
         </Card>
       ))}

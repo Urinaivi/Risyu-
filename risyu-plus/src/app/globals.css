@@ -121,3 +121,21 @@ body {
 @keyframes gift-rb { to { background-position: 300% 0 } }
 .gift-ban { opacity: 0; transform: translateY(-50%); animation: gift-ban 1.8s ease-out forwards }
 .gift-ban-b { background: linear-gradient(90deg, #ff8fc8, #ffd54a, #8fe1ff, #c58bff, #ff8fc8); background-size: 300%; -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 14px #fff) drop-shadow(0 4px 0 rgba(0, 0, 0, .35)); animation: gift-rb 1s linear infinite }
+
+/* チケットゲットのポップアップ・ミニゲームの動き */
+@keyframes ticket-pop { 0% { opacity: 0; transform: scale(.3) rotate(-8deg) } 55% { opacity: 1; transform: scale(1.12) rotate(3deg) } 100% { transform: scale(1) rotate(0) } }
+.ticket-pop { animation: ticket-pop .5s cubic-bezier(.2, 1.4, .4, 1) both }
+@keyframes mg-in { 0% { transform: scale(.4); opacity: 0 } 70% { transform: scale(1.12) } 100% { transform: scale(1); opacity: 1 } }
+@keyframes mg-shake { 0%, 100% { transform: translateX(0) } 20% { transform: translateX(-7px) } 40% { transform: translateX(7px) } 60% { transform: translateX(-5px) } 80% { transform: translateX(5px) } }
+@keyframes mg-rise { 0% { transform: translateY(0); opacity: 1 } 100% { transform: translateY(-34px); opacity: 0 } }
+.mg-in { animation: mg-in .22s ease-out both }
+.mg-shake { animation: mg-shake .35s ease-in-out }
+.mg-rise { animation: mg-rise .8s ease-out forwards }
+@media (prefers-reduced-motion: reduce) { .ticket-pop, .mg-in, .mg-shake, .mg-rise { animation: none } }
+
+/* ほかの画面の端からのぞくアバター（のぞく動き） */
+@keyframes peek-l { 0% { transform: translateX(-100%) } 15%, 80% { transform: translateX(-28%) } 100% { transform: translateX(-100%) } }
+@keyframes peek-r { 0% { transform: translateX(100%) } 15%, 80% { transform: translateX(28%) } 100% { transform: translateX(100%) } }
+.peek-l { animation: peek-l 4.2s ease-in-out both }
+.peek-r { animation: peek-r 4.2s ease-in-out both }
+@media (prefers-reduced-motion: reduce) { .peek-l, .peek-r { animation: none; display: none } }

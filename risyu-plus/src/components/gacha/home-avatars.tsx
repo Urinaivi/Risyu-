@@ -6,6 +6,7 @@ import { callApi } from "@/lib/api-client";
 import { type Layer } from "@/lib/gacha/avatar";
 import { LoginBonus } from "./login-bonus";
 import { takeMood } from "@/lib/gacha/mood";
+import { showTicketGet } from "@/lib/gacha/ticket-popup";
 import { Actor, BODY_W, FOOT_GAP, useActor, type Cue } from "./actor";
 import { QuestsCard, type QuestItem } from "./quests-card";
 import { RescueBanner, useAvatars, useRescue, type AvatarInfo } from "./avatar-data";
@@ -143,7 +144,7 @@ function EventPresents({ events, onChanged }: { events: { id: string; name: stri
         <div key={e.id} className="flex items-center justify-between gap-2 rounded-2xl bg-accent-soft px-3 py-2">
           <p className="text-sm font-bold">🎁 {e.name}のプレゼント（＋{e.tickets.toLocaleString("ja-JP")}チケット）</p>
           <button type="button" disabled={busy === e.id} className="btn btn-sm shrink-0 rounded-full bg-accent px-3 py-1 text-xs font-bold text-white"
-            onClick={async () => { setBusy(e.id); setErr(null); const r = await callApi("POST", `/api/gacha/events/${e.id}/claim`, {}); setBusy(null); if (!r.ok) setErr(r.message); onChanged(); }}>受け取る</button>
+            onClick={async () => { setBusy(e.id); setErr(null); const r = await callApi<{ tickets: number }>("POST", `/api/gacha/events/${e.id}/claim`, {}); setBusy(null); if (!r.ok) setErr(r.message); else showTicketGet(r.data.tickets, `${e.name}のプレゼント`); onChanged(); }}>受け取る</button>
         </div>
       ))}
       {err && <p role="alert" className="text-sm text-danger">{err}</p>}

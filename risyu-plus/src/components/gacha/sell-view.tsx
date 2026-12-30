@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Card, ErrorText, Modal } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
+import { showTicketGet } from "@/lib/gacha/ticket-popup";
 import { RARITY_ORDER, type Rarity } from "@/lib/gacha/engine";
 
 type Part = { id: string; name: string; rarity: Rarity; imagePath: string | null; count: number; free: number; price: number };
@@ -45,7 +46,7 @@ export function SellView() {
     const r = await callApi<{ total: number }>("POST", "/api/gacha/sell", { items: lines, requestId: rid });
     setBusy(false); setPre(null);
     if (!r.ok) { setErr(r.message); return; }
-    setRid(crypto.randomUUID()); setQty({}); setSales(null); setDone(`${r.data.total.toLocaleString("ja-JP")}チケットになりました`); load();
+    setRid(crypto.randomUUID()); setQty({}); setSales(null); setDone(`${r.data.total.toLocaleString("ja-JP")}チケットになりました`); showTicketGet(r.data.total, "売却したよ"); load();
   }
   async function showSales() { const r = await callApi<{ sales: SaleRow[] }>("GET", "/api/gacha/sales"); if (r.ok) setSales(r.data.sales); }
 

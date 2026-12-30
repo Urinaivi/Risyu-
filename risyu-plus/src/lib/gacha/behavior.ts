@@ -5,7 +5,7 @@
 export type MotionDays = { sway: number; gesture: number; peek: number; walk: number; twirl: number; dance: number; sparkle: number };
 export const MOTION_STEPS: { key: keyof MotionDays; tier: number; label: string }[] = [
   { key: "sway", tier: 1, label: "ゆれる" },
-  { key: "gesture", tier: 2, label: "腕を振る・しぐさ・のびをする" },
+  { key: "gesture", tier: 2, label: "からだをゆらすしぐさ・のびをする（腕は動きません）" },
   { key: "peek", tier: 3, label: "ほかの画面からのぞく・すわる" },
   { key: "walk", tier: 4, label: "画面の中を自由に歩く" },
   { key: "twirl", tier: 6, label: "くるっと回る" },

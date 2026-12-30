@@ -1,7 +1,9 @@
 "use client";
 /** 効果音：音声ファイルを使わず、ブラウザで合成（Web Audio）。オン/オフは Cookie に保存（端末ごと） */
 export type Sfx = "tap" | "ok" | "coin" | "draw" | "rare" | "ssr" | "secret" | "error"
-  | "pop" | "chime" | "sparkle" | "heart" | "fanfare" | "whoosh" | "cancel" | "wood";
+  | "pop" | "chime" | "sparkle" | "heart" | "fanfare" | "whoosh" | "cancel" | "wood"
+  | "angry" | "sulk" | "nico" | "count" | "go" | "miss" | "levelup" | "gift"
+  | "ticket" | "combo" | "bomb" | "perfect" | "record" | "tick" | "step";
 /** ボタンを押したときの音の種類（マイページで選べる） */
 export type TapStyle = "pon" | "pico" | "kira" | "koto" | "off";
 export const TAP_STYLES: { key: TapStyle; label: string; sfx: Sfx | null }[] = [
@@ -12,6 +14,9 @@ export const SFX_LIST: { key: Sfx; label: string }[] = [
   { key: "ok", label: "保存できた" }, { key: "coin", label: "コイン・ポイント" }, { key: "heart", label: "ハート" }, { key: "chime", label: "チャイム" },
   { key: "sparkle", label: "きらきら" }, { key: "pop", label: "ぴこ" }, { key: "whoosh", label: "しゅっ（送信）" }, { key: "cancel", label: "取り消し・削除" },
   { key: "error", label: "エラー" }, { key: "draw", label: "ガチャ" }, { key: "rare", label: "SR" }, { key: "ssr", label: "SSR" }, { key: "secret", label: "SECRET" }, { key: "fanfare", label: "ファンファーレ" },
+  { key: "nico", label: "なでた（にこっ）" }, { key: "angry", label: "おこった" }, { key: "sulk", label: "すねた" }, { key: "gift", label: "プレゼント" },
+  { key: "ticket", label: "チケットゲット" }, { key: "combo", label: "コンボ" }, { key: "bomb", label: "ばくだん" }, { key: "perfect", label: "ぴったり" }, { key: "record", label: "ハイスコア" }, { key: "tick", label: "チクタク" }, { key: "step", label: "ステップ" },
+  { key: "count", label: "カウント" }, { key: "go", label: "スタート" }, { key: "miss", label: "ミス" }, { key: "levelup", label: "レベルアップ" },
 ];
 
 const COOKIE = "risyu_sfx";
@@ -65,6 +70,21 @@ const SEQ: Record<Sfx, [number, number, number, number?, OscillatorType?][]> = {
   whoosh: [[400, 0, 0.08, 0.05, "sawtooth"], [600, 0.05, 0.08, 0.05, "sawtooth"], [900, 0.1, 0.12, 0.04, "sawtooth"]],
   cancel: [[523, 0, 0.1, 0.09], [392, 0.1, 0.16, 0.09]],
   wood: [[330, 0, 0.05, 0.12, "triangle"], [262, 0.03, 0.06, 0.08, "triangle"]],
+  angry: [[196, 0, 0.12, 0.12, "sawtooth"], [185, 0.1, 0.12, 0.12, "sawtooth"], [147, 0.2, 0.3, 0.13, "sawtooth"]],
+  sulk: [[440, 0, 0.18, 0.08, "triangle"], [370, 0.18, 0.2, 0.08, "triangle"], [311, 0.4, 0.45, 0.07, "triangle"]],
+  nico: [[784, 0, 0.07, 0.07], [1047, 0.06, 0.1, 0.07], [1319, 0.12, 0.16, 0.06]],
+  count: [[880, 0, 0.12, 0.09, "square"]],
+  go: [[880, 0, 0.1, 0.09, "square"], [1319, 0.1, 0.3, 0.1, "square"]],
+  miss: [[330, 0, 0.1, 0.09, "square"], [247, 0.09, 0.18, 0.09, "square"]],
+  levelup: [[659, 0, 0.08, 0.09, "triangle"], [784, 0.08, 0.08, 0.09, "triangle"], [988, 0.16, 0.08, 0.09, "triangle"], [1319, 0.24, 0.3, 0.1, "triangle"]],
+  ticket: [[988, 0, 0.08, 0.1, "triangle"], [1319, 0.08, 0.08, 0.1, "triangle"], [1568, 0.16, 0.1, 0.11, "triangle"], [1976, 0.26, 0.45, 0.12, "triangle"], [2637, 0.34, 0.4, 0.06]],
+  combo: [[1175, 0, 0.05, 0.07], [1568, 0.05, 0.05, 0.07], [2093, 0.1, 0.12, 0.07]],
+  bomb: [[110, 0, 0.25, 0.2, "sawtooth"], [70, 0.05, 0.3, 0.2, "square"], [55, 0.12, 0.35, 0.14, "sawtooth"]],
+  perfect: [[1319, 0, 0.07, 0.09], [1760, 0.06, 0.07, 0.09], [2349, 0.12, 0.25, 0.1], [3136, 0.2, 0.3, 0.06]],
+  record: [[523, 0, 0.1, 0.1, "triangle"], [659, 0.1, 0.1, 0.1, "triangle"], [784, 0.2, 0.1, 0.1, "triangle"], [1047, 0.3, 0.1, 0.11, "triangle"], [1319, 0.4, 0.1, 0.11, "triangle"], [1568, 0.5, 0.6, 0.12, "triangle"]],
+  tick: [[1500, 0, 0.03, 0.05, "square"]],
+  step: [[523, 0, 0.05, 0.07, "triangle"]],
+  gift: [[784, 0, 0.1, 0.1, "triangle"], [988, 0.1, 0.1, 0.1, "triangle"], [1175, 0.2, 0.1, 0.1, "triangle"], [1568, 0.3, 0.5, 0.11, "triangle"], [2093, 0.42, 0.4, 0.06]],
 };
 
 export function playSfx(kind: Sfx): void {
@@ -92,6 +112,7 @@ export function sfxForApi(method: string, path: string): Sfx | null {
   if (path.startsWith("/api/gacha/draw") || path.startsWith("/api/gacha/quests/claim")) return null;
   if (path.startsWith("/api/auth/") || path.startsWith("/api/gacha/albums") || path.startsWith("/api/gacha/avatar")) return null;
   if (method === "DELETE") return "cancel";
+  if (path.startsWith("/api/gacha/events/")) return "gift";
   if (path.startsWith("/api/points/clear") || path.startsWith("/api/points/week-clear")) return "fanfare";
   if (path.startsWith("/api/gacha/sell") || path.startsWith("/api/gacha/exchange") || path.includes("/payments") || path.startsWith("/api/money") || path.startsWith("/api/debts") || path.startsWith("/api/offsets")) return "coin";
   if (path.startsWith("/api/letters")) return "whoosh";

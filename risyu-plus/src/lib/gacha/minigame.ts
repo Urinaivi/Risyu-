@@ -28,8 +28,9 @@ export function rngFor(seed: string): () => number {
 // ---- ほしキャッチ ----
 export const CATCH = { ROUNDS: 25, STEP_MS: 1200, SHOW_MS: 800, CELLS: 12, MIN_REACT_MS: 120, DECOY_PENALTY: 20 } as const;
 export type CatchRound = { t: number; d: number | null };
-export function catchPlan(day: string): CatchRound[] {
-  const rnd = rngFor(`${day}:catch`);
+/** n = その日の、そのゲームの何回目か（0から）。ふたりとも、同じ回数目は同じ問題。回数が変われば、問題も変わる */
+export function catchPlan(day: string, n = 0): CatchRound[] {
+  const rnd = rngFor(`${day}:catch:${n}`);
   const out: CatchRound[] = [];
   for (let i = 0; i < CATCH.ROUNDS; i++) {
     let t = Math.floor(rnd() * CATCH.CELLS);
@@ -42,29 +43,37 @@ export function catchPlan(day: string): CatchRound[] {
 }
 export type Hit = { i: number; cell: number; ms: number };
 export const hitPoints = (ms: number) => 10 + Math.round(10 * (1 - ms / CATCH.SHOW_MS));
-export function scoreCatch(day: string, hits: Hit[]): number {
-  const plan = catchPlan(day);
-  const seen = new Set<number>();
-  let score = 0;
+/** コンボ：続けて⭐を取ると、取るたびに +2 点ずつ（最大 +10）ふえる。取りそこねたり💣をさわると、コンボは0にもどる */
+export const comboBonus = (combo: number) => Math.min(Math.max(combo - 1, 0), 5) * 2;
+export function scoreCatch(day: string, hits: Hit[], n = 0): number {
+  const plan = catchPlan(day, n);
+  const res = new Map<number, "hit" | "bomb">(), pts = new Map<number, number>();
   for (const h of hits) {
-    if (!Number.isInteger(h.i) || h.i < 0 || h.i >= CATCH.ROUNDS || seen.has(h.i) || !Number.isFinite(h.ms) || h.ms < 0 || h.ms > CATCH.SHOW_MS) continue;
+    if (!Number.isInteger(h.i) || h.i < 0 || h.i >= CATCH.ROUNDS || res.has(h.i) || !Number.isFinite(h.ms) || h.ms < 0 || h.ms > CATCH.SHOW_MS) continue;
     const r = plan[h.i];
-    if (h.cell === r.t && h.ms >= CATCH.MIN_REACT_MS) { seen.add(h.i); score += hitPoints(h.ms); }
-    else if (r.d !== null && h.cell === r.d) { seen.add(h.i); score -= CATCH.DECOY_PENALTY; }
+    if (h.cell === r.t && h.ms >= CATCH.MIN_REACT_MS) { res.set(h.i, "hit"); pts.set(h.i, hitPoints(h.ms)); }
+    else if (r.d !== null && h.cell === r.d) res.set(h.i, "bomb");
   }
-  return Math.max(0, score);
+  let score = 0, combo = 0;
+  for (let i = 0; i < CATCH.ROUNDS; i++) {
+    const k = res.get(i);
+    if (k === "hit") { combo++; score += pts.get(i)! + comboBonus(combo); }
+    else { combo = 0; if (k === "bomb") score -= CATCH.DECOY_PENALTY; }
+    if (score < 0) score = 0;
+  }
+  return score;
 }
 
 // ---- おぼえてタップ ----
 export const MEMORY = { CELLS: 9, MAX_LEVEL: 10, SHOW_MS: 520, GAP_MS: 220 } as const;
-export function memorySeq(day: string): number[] {
-  const rnd = rngFor(`${day}:memory`);
+export function memorySeq(day: string, n = 0): number[] {
+  const rnd = rngFor(`${day}:memory:${n}`);
   const out: number[] = [];
   for (let i = 0; i < MEMORY.MAX_LEVEL; i++) { let c = Math.floor(rnd() * MEMORY.CELLS); if (i > 0 && c === out[i - 1]) c = (c + 1 + Math.floor(rnd() * (MEMORY.CELLS - 1))) % MEMORY.CELLS; out.push(c); }
   return out;
 }
-export function scoreMemory(day: string, taps: number[]): number {
-  const seq = memorySeq(day);
+export function scoreMemory(day: string, taps: number[], n = 0): number {
+  const seq = memorySeq(day, n);
   let level = 1, idx = 0, score = 0;
   for (const c of taps) {
     if (level > MEMORY.MAX_LEVEL) break;
@@ -78,15 +87,15 @@ export function scoreMemory(day: string, taps: number[]): number {
 // ---- ぴったりストップ ----
 export const TIMING = { ROUNDS: 10, MIN_MS: 200, MAX_MS: 8000 } as const;
 export type TimingRound = { period: number; center: number; half: number };
-export function timingPlan(day: string): TimingRound[] {
-  const rnd = rngFor(`${day}:timing`);
+export function timingPlan(day: string, n = 0): TimingRound[] {
+  const rnd = rngFor(`${day}:timing:${n}`);
   return Array.from({ length: TIMING.ROUNDS }, (_, i) => ({ period: Math.round(2000 - i * 110), center: Math.round(22 + rnd() * 56), half: Math.round((14 - i * 0.85) * 10) / 10 }));
 }
 /** バーの位置（0〜100）。period ミリ秒で、行って戻る */
 export const barPos = (ms: number, period: number) => { const ph = (ms % period) / period; return (ph < 0.5 ? ph * 2 : (1 - ph) * 2) * 100; };
 export type Stop = { i: number; ms: number };
-export function scoreTiming(day: string, stops: Stop[]): number {
-  const plan = timingPlan(day);
+export function scoreTiming(day: string, stops: Stop[], n = 0): number {
+  const plan = timingPlan(day, n);
   const seen = new Set<number>();
   let score = 0;
   for (const s of stops) {
@@ -99,8 +108,8 @@ export function scoreTiming(day: string, stops: Stop[]): number {
 }
 
 export type Payload = { hits?: Hit[]; taps?: number[]; stops?: Stop[] };
-export function scoreOf(game: GameKey, day: string, p: Payload): number {
-  return game === "catch" ? scoreCatch(day, p.hits ?? []) : game === "memory" ? scoreMemory(day, p.taps ?? []) : scoreTiming(day, p.stops ?? []);
+export function scoreOf(game: GameKey, day: string, n: number, p: Payload): number {
+  return game === "catch" ? scoreCatch(day, p.hits ?? [], n) : game === "memory" ? scoreMemory(day, p.taps ?? [], n) : scoreTiming(day, p.stops ?? [], n);
 }
 /** これより短い時間で「終わった」と言ってきたら、ありえない */
 export function minElapsedMs(game: GameKey, p: Payload): number {
