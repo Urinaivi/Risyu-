@@ -17,22 +17,6 @@ const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 const OUT = { win: "勝ち 🎉", lose: "負け", tie: "引き分け", none: "—" } as const;
 const GRADE_COL: Record<Grade, string> = { S: "#d6336c", A: "#e8590c", B: "#2f9e44", C: "#1c7ed6", D: "#868e96" };
 const NEW_DRINK = (): Drink => ({ base: "drip", bean: "colombia", grind: "medium", ext: "paper", milk: "none", syrup: "none", topping: "none", art: "none", sugar: 0, extractPos: 50, milkPos: 50, temp: 80 });
-/** 横画面のゲーム用ステージ：画面いっぱいにカフェの背景。縦向きのときは「横にしてね」を出す（縦のままでも遊べる） */
-function Stage({ bg, onExit, children }: { bg: "counter" | "cafe"; onExit?: () => void; children: React.ReactNode }) {
-  return (
-    <div className="fixed inset-0 z-[100] overflow-y-auto overscroll-contain" style={{ backgroundImage: `url(/barista/${bg}.webp)`, backgroundSize: "cover", backgroundPosition: "center", imageRendering: "pixelated" }}>
-      <div className="min-h-full bg-gradient-to-b from-white/10 to-[#3b2418]/25 px-3 pb-6 pt-[max(0.75rem,env(safe-area-inset-top))]" style={{ imageRendering: "auto" }}>
-        <div className="mx-auto flex max-w-4xl flex-col gap-2">
-          <div className="flex items-center justify-between gap-2">
-            {onExit ? <button type="button" onClick={onExit} className="min-h-11 rounded-full bg-surface/90 px-4 text-sm font-bold shadow">✕ あとで続ける</button> : <span />}
-            <p className="hidden rounded-full bg-surface/90 px-3 py-2 text-xs font-bold shadow portrait:block">📱 横向きにすると、あそびやすいよ</p>
-          </div>
-          {children}
-        </div>
-      </div>
-    </div>
-  );
-}
 type Phase = "lobby" | "talk" | "craft" | "result";
 type Asked = { id: string; q: string; a: string };
 
@@ -60,10 +44,9 @@ export function BaristaView() {
     playSfx("chime"); setPlay(r.data); setAsked(r.data.asked); setPhase("talk");
   }
 
-  const leave = () => { setPhase("lobby"); setErr(null); void load(); };
-  if (phase === "talk" && play) return <Stage bg="cafe" onExit={leave}><Talk play={play} asked={asked} setAsked={setAsked} onNext={() => { setPhase("craft"); playSfx("whoosh"); }} /></Stage>;
-  if (phase === "craft" && play && st) return <Stage bg="counter" onExit={leave}><Craft play={play} rank={play.rank} onDone={(r) => { setRes(r); setPhase("result"); void load(); }} onError={setErr} err={err} /></Stage>;
-  if (phase === "result" && res) return <Stage bg="cafe"><Result res={res} onHome={() => router.push("/")} onAgain={() => { setPhase("lobby"); setRes(null); setPlay(null); }} /></Stage>;
+  if (phase === "talk" && play) return <Talk play={play} asked={asked} setAsked={setAsked} onNext={() => { setPhase("craft"); playSfx("whoosh"); }} />;
+  if (phase === "craft" && play && st) return <Craft play={play} rank={play.rank} onDone={(r) => { setRes(r); setPhase("result"); void load(); }} onError={setErr} err={err} />;
+  if (phase === "result" && res) return <Result res={res} onHome={() => router.push("/")} onAgain={() => { setPhase("lobby"); setRes(null); setPlay(null); }} />;
 
   return (
     <div className="flex flex-col gap-4">
@@ -124,23 +107,21 @@ function Talk({ play, asked, setAsked, onNext }: { play: PublicPlay; asked: Aske
     if (r.ok) { playSfx("pop"); setAsked([...asked, { id: r.data.id, q: r.data.q, a: r.data.a }]); } else setErr(r.message);
   }
   return (
-    <div className="grid gap-3 landscape:grid-cols-2">
-      <div className="flex flex-col gap-2 rounded-3xl bg-surface/85 p-4 shadow">
-        <div className="flex items-center gap-3"><span className="text-5xl" aria-hidden>{play.customer.emoji}</span><div><p className="text-xs text-muted">お客さん</p><p className="text-xl font-extrabold text-primary">{play.customer.name} さん</p></div></div>
-        {play.intro.map((t, i) => <p key={i} className="gacha-pop max-w-[92%] self-start rounded-2xl rounded-tl-sm bg-accent-soft px-4 py-2 text-sm">{t}</p>)}
-        {asked.map((a) => (<div key={a.id} className="flex flex-col gap-2"><p className="max-w-[92%] self-end rounded-2xl rounded-tr-sm bg-primary px-4 py-2 text-sm text-primary-text">{a.q}</p><p className="gacha-pop max-w-[92%] self-start rounded-2xl rounded-tl-sm bg-accent-soft px-4 py-2 text-sm">{a.a}</p></div>))}
-      </div>
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center gap-3"><span className="text-5xl" aria-hidden>{play.customer.emoji}</span><div><p className="text-sm text-muted">お客さん</p><p className="text-xl font-extrabold text-primary">{play.customer.name} さん</p></div></div>
       <div className="flex flex-col gap-2">
-        <Card title={`質問する（あと ${left} 回）`}>
-          <div className="flex flex-col gap-2">
-            {play.questions.filter((q) => !asked.some((a) => a.id === q.id)).map((q) => (
-              <button key={q.id} type="button" disabled={left <= 0 || busy} onClick={() => ask(q.id)} className="min-h-12 rounded-2xl border border-border bg-surface px-4 text-left text-sm font-bold disabled:opacity-40">{q.text}</button>
-            ))}
-          </div>
-          <ErrorText message={err} />
-        </Card>
-        <Button type="button" onClick={onNext}>ドリンクを作る →</Button>
+        {play.intro.map((t, i) => <p key={i} className="gacha-pop max-w-[88%] self-start rounded-2xl rounded-tl-sm bg-accent-soft px-4 py-2 text-sm">{t}</p>)}
+        {asked.map((a) => (<div key={a.id} className="flex flex-col gap-2"><p className="max-w-[88%] self-end rounded-2xl rounded-tr-sm bg-primary px-4 py-2 text-sm text-primary-text">{a.q}</p><p className="gacha-pop max-w-[88%] self-start rounded-2xl rounded-tl-sm bg-accent-soft px-4 py-2 text-sm">{a.a}</p></div>))}
       </div>
+      <Card title={`質問する（あと ${left} 回）`}>
+        <div className="flex flex-col gap-2">
+          {play.questions.filter((q) => !asked.some((a) => a.id === q.id)).map((q) => (
+            <button key={q.id} type="button" disabled={left <= 0 || busy} onClick={() => ask(q.id)} className="min-h-12 rounded-2xl border border-border bg-surface px-4 text-left text-sm font-bold disabled:opacity-40">{q.text}</button>
+          ))}
+        </div>
+        <ErrorText message={err} />
+      </Card>
+      <Button type="button" onClick={onNext}>ドリンクを作る →</Button>
     </div>
   );
 }
@@ -170,10 +151,9 @@ function Craft({ play, rank, onDone, onError, err }: { play: PublicPlay; rank: n
     if (r.ok) onDone(r.data); else onError(r.message);
   }
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between rounded-full bg-surface/90 px-4 py-2 text-sm font-bold shadow"><span>{play.customer.emoji} {play.customer.name} さんのドリンク</span><span className="text-primary">{step + 1} / 9</span></div>
-      <div className="flex gap-1" aria-hidden>{STEPS.map((_, i) => <span key={i} className={`h-2 flex-1 rounded-full ${i <= step ? "bg-primary" : "bg-white/70"}`} />)}</div>
-      <div className="grid items-start gap-2 landscape:grid-cols-[3fr_2fr]">
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center justify-between text-sm font-bold"><span>{play.customer.emoji} {play.customer.name} さんのドリンク</span><span className="text-primary">{step + 1} / 9</span></div>
+      <div className="flex gap-1" aria-hidden>{STEPS.map((_, i) => <span key={i} className={`h-2 flex-1 rounded-full ${i <= step ? "bg-primary" : "bg-accent-soft"}`} />)}</div>
       <Card title={`${step + 1}. ${STEPS[step]}`}>
         {cat && (
           <div className="flex flex-col gap-2">
@@ -203,14 +183,11 @@ function Craft({ play, rank, onDone, onError, err }: { play: PublicPlay; rank: n
           </div>
         )}
       </Card>
-      <div className="flex flex-col gap-2">
       <Card title="いまのドリンクの味（お客さんには、ひみつの好みがあるよ）"><TasteBars taste={taste} /></Card>
       <ErrorText message={err} />
       <div className="flex gap-2">
         {step > 0 && <Button type="button" variant="ghost" onClick={() => setStep(step - 1)}>← もどる</Button>}
         {step < 8 ? <Button type="button" disabled={!canNext} onClick={() => { playSfx("step"); setStep(step + 1); }}>つぎへ →</Button> : <Button type="button" busy={busy} onClick={serve}>☕ お客さんに出す！</Button>}
-      </div>
-      </div>
       </div>
     </div>
   );
