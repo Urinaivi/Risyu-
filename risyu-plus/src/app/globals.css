@@ -139,3 +139,6 @@ body {
 .peek-l { animation: peek-l 4.2s ease-in-out both }
 .peek-r { animation: peek-r 4.2s ease-in-out both }
 @media (prefers-reduced-motion: reduce) { .peek-l, .peek-r { animation: none; display: none } }
+@keyframes steam { 0% { opacity: 0; transform: translateY(6px) } 50% { opacity: .9 } 100% { opacity: 0; transform: translateY(-6px) } }
+.peek-steam { animation: steam 2.2s ease-in-out infinite }
+@media (prefers-reduced-motion: reduce) { .peek-steam { animation: none } }

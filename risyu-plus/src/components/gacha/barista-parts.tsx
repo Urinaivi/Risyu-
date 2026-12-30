@@ -13,9 +13,9 @@ export function Gauge({ label, left, right, onCommit, touched }: { label: string
   const { center, half } = SWEET_SPOT;
   return (
     <div className="select-none">
-      <p className="mb-1 text-sm font-bold">{label}</p>
+      <p className="mb-1 text-xs font-extrabold">{label}</p>
       <div ref={el} role="slider" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pos} tabIndex={0}
-        className="relative h-16 touch-none rounded-2xl border-2 border-border bg-surface"
+        className="relative h-12 touch-none rounded-2xl border-2 border-[#e8c9bb] bg-white/90"
         onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setDrag(true); setPos(at(e)); }}
         onPointerMove={(e) => { if (drag) setPos(at(e)); }}
         onPointerUp={(e) => { if (!drag) return; setDrag(false); const p = at(e); setPos(p); setLast(p); const pr = gaugePrecision(p); playSfx(pr >= 100 ? "perfect" : pr >= 60 ? "pop" : "miss"); onCommit(p); }}
@@ -36,8 +36,8 @@ export function GrindPad({ onChange }: { onChange: (precision: number) => void }
   const st = useRef<{ x: number; dir: 0 | 1 | -1; run: number } | null>(null);
   return (
     <div className="select-none">
-      <p className="mb-1 text-sm font-bold">豆をひく（左右にスワイプ）</p>
-      <div className="relative flex h-28 touch-none items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-border bg-surface text-4xl"
+      <p className="mb-1 text-xs font-extrabold">豆をひく（左右にスワイプ）</p>
+      <div className="relative flex h-20 touch-none items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-[#e8c9bb] bg-white/90 text-3xl"
         onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); st.current = { x: e.clientX, dir: 0, run: 0 }; }}
         onPointerMove={(e) => {
           const s = st.current; if (!s) return;
@@ -66,8 +66,8 @@ export function ArtPad({ kind, onResult }: { kind: string; onResult: (score: num
   const MAX = 2;
   return (
     <div className="select-none">
-      <p className="mb-1 text-sm font-bold">点線をなぞって、模様をえがこう（{Math.min(tries + 1, MAX)} / {MAX} 回目）</p>
-      <svg ref={box} viewBox="0 0 1 1" className="mx-auto aspect-square w-full max-w-[320px] touch-none landscape:max-h-[48vh] landscape:w-auto rounded-full border-4 border-[#c8a27a] bg-[#7b4a2b]"
+      <p className="mb-1 text-xs font-extrabold">点線をなぞって、模様をえがこう（{Math.min(tries + 1, MAX)} / {MAX} 回目）</p>
+      <svg ref={box} viewBox="0 0 1 1" className="mx-auto aspect-square max-h-[42dvh] max-w-full touch-none rounded-full border-4 border-[#c8a27a] bg-[#7b4a2b]"
         onPointerDown={(e) => { if (score !== null) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); drawing.current = true; setPts([pt(e)]); }}
         onPointerMove={(e) => { if (drawing.current) setPts((p) => [...p, pt(e)]); }}
         onPointerUp={() => { if (!drawing.current) return; drawing.current = false; const s = artScore(pts, kind); setScore(s); setTries((t) => t + 1); playSfx(s >= 80 ? "perfect" : s >= 50 ? "pop" : "miss"); onResult(s); }}>
@@ -76,7 +76,7 @@ export function ArtPad({ kind, onResult }: { kind: string; onResult: (score: num
       </svg>
       <div className="mt-2 flex items-center justify-center gap-3">
         <p className="text-sm font-bold text-primary" aria-live="polite">{score === null ? "ゆっくりなぞってね" : `できばえ ${score} 点`}</p>
-        {score !== null && tries < MAX && <button type="button" className="min-h-11 rounded-full border border-border px-4 text-sm font-bold" onClick={() => { setPts([]); setScore(null); }}>やりなおす</button>}
+        {score !== null && tries < MAX && <button type="button" className="min-h-11 rounded-full border-2 border-[#e8c9bb] bg-white px-4 text-sm font-bold" onClick={() => { setPts([]); setScore(null); }}>やりなおす</button>}
       </div>
     </div>
   );
