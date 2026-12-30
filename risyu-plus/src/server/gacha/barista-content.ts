@@ -7,8 +7,10 @@ import {
 
 type T7 = [number, number, number, number, number, number, number];   // 甘さ 苦味 酸味 コク 香り ミルク感 温度
 const toTaste = (a: T7): Taste => ({ sweet: a[0], bitter: a[1], acid: a[2], body: a[3], aroma: a[4], milk: a[5], temp: a[6] });
-export type Customer = { id: string; name: string; emoji: string; lead: string; hello: string; base: Taste; q: string; a: string; bye: [string, string] };
-const C = (id: string, name: string, emoji: string, lead: string, hello: string, base: T7, q: string, a: string, bye: [string, string]): Customer => ({ id, name, emoji, lead, hello, base: toTaste(base), q, a, bye });
+export type Customer = { sprite: number; id: string; name: string; emoji: string; lead: string; hello: string; base: Taste; q: string; a: string; bye: [string, string] };
+const SPRITES = [2, 1, 0, 5, 9, 7, 0, 1, 6, 2, 4, 0, 3, 7, 4, 4, 6, 2, 5, 9, 3, 0, 8, 9];   // お客さんの絵（0うさぎ 1くま 2ねこ 3ペンギン 4きつね 5パンダ 6ひつじ 7しか 8かえる 9りす）
+let nth = 0;
+const C = (id: string, name: string, emoji: string, lead: string, hello: string, base: T7, q: string, a: string, bye: [string, string]): Customer => ({ sprite: SPRITES[nth++ % SPRITES.length], id, name, emoji, lead, hello, base: toTaste(base), q, a, bye });
 
 export const CUSTOMERS: Customer[] = [
   C("mina", "ミナ", "🐱", "うーん、", "こんにちはにゃ。おじゃまします", [55, 30, 25, 45, 50, 55, 80], "好きなおやつは？", "チーズケーキ！ こってり系が好きなの", ["ごちそうさま！ また来るにゃ", "うーん、また今度ためしてみるにゃ…"]),

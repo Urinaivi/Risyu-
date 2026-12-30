@@ -53,7 +53,7 @@ function publicOf(p: PlayRow): PublicPlay {
   const c = findCustomer(p.customer)!, m = findMood(p.mood)!;
   const qs = questionsFor(c);
   return {
-    playId: p.id, customer: { id: c.id, name: c.name, emoji: c.emoji }, intro: [c.hello, leadOf(c, m.vague)], rank: p.rank_at_start,
+    playId: p.id, customer: { id: c.id, name: c.name, emoji: c.emoji, sprite: c.sprite }, intro: [c.hello, leadOf(c, m.vague)], rank: p.rank_at_start,
     questions: qs.map((q) => ({ id: q.id, text: q.text })),
     asked: p.asked.map((id) => ({ id, q: qs.find((q) => q.id === id)!.text, a: leadOf(c, answerOf(c, m, id)!) })),
   };
@@ -162,7 +162,7 @@ export async function finishPlay(userId: string, playId: string, drink: Drink, o
     const drinkName = `${drink.base === "cold" ? "アイス" : "ホット"}${drink.milk === "none" ? "ブラック" : "ラテ"}（${findItem("bean", drink.bean)!.name}・${findItem("ext", drink.ext)!.name}）`;
     const { taste, target, scores, satisfaction, grade, exp, good, improve, comment, bye } = ev;
     return {
-      customer: { name: c.name, emoji: c.emoji }, drinkName, eval: { taste, target, scores, satisfaction, grade, exp, good, improve, comment, bye },
+      customer: { name: c.name, emoji: c.emoji, sprite: c.sprite }, drinkName, eval: { taste, target, scores, satisfaction, grade, exp, good, improve, comment, bye },
       tickets: { base, bonus, total }, exp: { gained: ev.exp, total: expBefore + ev.exp, rank: rankNow, rankName: RANK_NAMES[rankNow - 1], from: cfg.expAt[rankNow - 1], to: rankNow >= MAX_RANK ? null : cfg.expAt[rankNow], prevRank },
       unlocked, best, prevHigh, newHigh: ev.satisfaction > prevHigh, balance: w.tickets, visits,
     };
