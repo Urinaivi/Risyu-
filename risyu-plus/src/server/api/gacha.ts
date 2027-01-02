@@ -10,6 +10,7 @@ import * as mg from "../gacha/minigame";
 import * as ba from "../gacha/barista";
 import * as mj from "../gacha/mahjong";
 import * as bd from "../gacha/barista-data";
+import * as bg from "../gacha/badges";
 import { PERSONA_IDS } from "../../lib/gacha/barista-persona";
 import { CATEGORIES, TASTE_KEYS, type Category } from "../../lib/gacha/barista";
 
@@ -465,4 +466,10 @@ export const gachaBaristaAdminItemsPutHandler = api(async (req) => {
     await bd.saveItem(b.cat, { ...rest, id, d: clean, ...(b.cat === "ext" ? { bases: bases ?? [] } : {}) }, b.enabled);
   }
   return json({ items: await bd.allItems() });
+});
+
+/** 赤丸（新着）の数。GETなので、読むだけ。「見た日時」は、端末のCookieから画面が渡してくる */
+export const gachaBadgesHandler = api(async (req) => {
+  const s = await requireSession(req);
+  return json(await bg.getBadges(s.user.id, bg.parseSeen(new URL(req.url).searchParams.get("seen"))));
 });

@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Avatar, usePeople } from "./people";
+import { RedDot, useBadges } from "./gacha/badges";
 
 const P = { fill: "none", stroke: "currentColor", strokeWidth: 1.9, strokeLinecap: "round", strokeLinejoin: "round" } as const;
 const ICONS = {
@@ -58,6 +59,7 @@ export function TopBar() {
 /** スマホの下部メニュー：浮かせた、厚みのある丸いバー */
 export function BottomNav() {
   const path = usePathname();
+  const badges = useBadges();
   return (
     <nav aria-label="画面の切り替え" className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-20 sm:hidden">
       <ul className="mx-auto grid max-w-md grid-cols-6 gap-0.5 rounded-[2rem] border border-border bg-surface p-1.5 shadow-md">
@@ -67,7 +69,10 @@ export function BottomNav() {
             <li key={i.href}>
               <Link href={i.href} aria-current={active ? "page" : undefined}
                 className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-3xl text-[0.65rem] ${active ? "bg-accent-soft font-bold text-primary" : "text-muted"}`}>
-                <svg aria-hidden="true" viewBox="0 0 24 24" className="h-6 w-6">{ICONS[i.icon]}</svg>
+                <span className="relative">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-6 w-6">{ICONS[i.icon]}</svg>
+                  {i.href === "/gacha" && badges && <RedDot n={badges.total} className="-right-2.5 -top-2" />}
+                </span>
                 <span className="leading-none">{i.label}</span>
               </Link>
             </li>

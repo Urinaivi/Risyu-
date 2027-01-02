@@ -122,3 +122,19 @@ export function DrinkCup({ d, taste, level, className = "", catalog }: { d: Drin
     </div>
   );
 }
+
+/** 出来上がりの1杯（アイスは、りなさんの「入りガラス」の絵。ホットはカップ） */
+export function ServedDrink({ d, taste, className = "", catalog }: { d: Drink; taste: Taste; className?: string; catalog?: Catalog }) {
+  if (d.base !== "cold") return <DrinkCup d={d} taste={taste} level={0.85} className={className} catalog={catalog} />;
+  const n = d.milk === "none" ? 0 : taste.milk > 62 ? 3 : taste.milk > 36 ? 1 : 2;
+  return (
+    <div className={`relative aspect-[103/130] ${className}`} role="img" aria-label="出来上がりのドリンク">
+      <div className="absolute inset-x-[6%] bottom-0 h-[6%] rounded-[50%] bg-[#b58c78]/50" />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={`/barista/dr-full${n}.png`} alt="" draggable={false} className="absolute bottom-[4%] left-0 w-full select-none" style={{ imageRendering: "pixelated" }} />
+      {d.topping === "whip" && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src="/barista/dr-whip.png" alt="" draggable={false} className="absolute left-[30%] top-[-2%] w-[40%] select-none" style={{ imageRendering: "pixelated" }} />)}
+    </div>
+  );
+}

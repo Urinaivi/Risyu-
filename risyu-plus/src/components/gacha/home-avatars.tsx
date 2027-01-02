@@ -11,6 +11,7 @@ import { Actor, BODY_W, FOOT_GAP, useActor, type Cue } from "./actor";
 import { QuestsCard, type QuestItem } from "./quests-card";
 import { RescueBanner, useAvatars, useRescue, type AvatarInfo } from "./avatar-data";
 import { canRoam, nextDelayMs } from "@/lib/gacha/behavior";
+import { RedDot, useBadges, type Badges } from "./badges";
 
 type Home = { tickets: number; streak: number; isAdmin?: boolean; events: { id: string; name: string; tickets: number }[]; quests: QuestItem[]; allBonusGranted: boolean };
 
@@ -158,9 +159,6 @@ function Notices({ data }: { data: NonNullable<ReturnType<typeof useGachaRoom>["
       {data.secrets.map((s) => (
         <p key={s.at + s.nickname} className="rounded-2xl bg-accent-soft px-3 py-2 text-sm font-bold">✨ {s.nickname}さんが SECRET「{s.partName}」をゲット！</p>
       ))}
-      {data.incomingExchanges > 0 && (
-        <Link href="/gacha/exchange" className="block rounded-2xl bg-accent-soft px-3 py-2 text-sm font-bold">🎁 アイテム交換のお願いが {data.incomingExchanges}件 届いています</Link>
-      )}
     </>
   );
 }
@@ -208,8 +206,11 @@ const MENU = [
 ] as const;
 
 /** ガチャのトップ（プロトタイプの画面）：ロゴ・チケット・二人の舞台・メニュー */
+const BADGE_OF: Record<string, keyof Badges> = { "/gacha/draw": "draw", "/gacha/dress": "dress", "/gacha/dex": "dex", "/gacha/album": "album", "/gacha/exchange": "exchange", "/gacha/minigame": "minigame" };
+
 export function GachaRoom() {
   const r = useGachaRoom();
+  const badges = useBadges();
   const { data, home, me, partner, load } = r;
   const tier = me?.motion ?? 0;
   return (
@@ -240,7 +241,8 @@ export function GachaRoom() {
         <h2 className="mb-2 text-lg font-extrabold text-[#6b3a56]">メニュー</h2>
         <div className="grid grid-cols-2 gap-3">
           {MENU.map((m) => (
-            <Link key={m.href} href={m.href} className="flex items-center gap-3 rounded-2xl border-2 border-[#f4a9c6] bg-white p-3 shadow-[0_3px_0_#f4a9c6] active:translate-y-px">
+            <Link key={m.href} href={m.href} className="relative flex items-center gap-3 rounded-2xl border-2 border-[#f4a9c6] bg-white p-3 shadow-[0_3px_0_#f4a9c6] active:translate-y-px">
+              {badges && BADGE_OF[m.href] && <RedDot n={badges[BADGE_OF[m.href]]} className="-right-2 -top-2" />}
               <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#f3ecfb]"><img src={`/gacha/ui/${m.icon}.png`} alt="" className="h-8 w-8 object-contain" /></span>
               <span className="text-sm font-extrabold text-[#6b3a56]">{m.label}</span>
             </Link>

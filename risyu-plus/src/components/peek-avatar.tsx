@@ -27,17 +27,17 @@ export function PeekAvatar() {
     const next = (ms: number) => { t = setTimeout(() => {
       if (!alive) return;
       if (!document.hidden) { setSide(Math.random() < 0.5 ? "l" : "r"); setKey((k) => k + 1); off = setTimeout(() => setSide(null), 4200); }
-      next(30000 + Math.random() * 150000);
+      next(12000 + Math.random() * 18000);
     }, ms); };
-    next(8000 + Math.random() * 20000);
+    next(4000 + Math.random() * 6000);
     return () => { alive = false; clearTimeout(t); clearTimeout(off); setSide(null); };
   }, [here, ok]);
 
   if (here || !ok || !side || !me) return null;
   return (
-    <div key={key} aria-hidden className={`peek-av pointer-events-none fixed bottom-24 z-30 ${side === "l" ? "peek-l left-0" : "peek-r right-0"}`}>
+    <div key={key} aria-hidden className={`peek-av pointer-events-none fixed bottom-20 z-30 ${side === "l" ? "peek-l left-0" : "peek-r right-0"}`}>
       <div style={{ transform: side === "l" ? "scaleX(-1)" : undefined }}>
-        <AvatarStack layers={me.layers} scale={0.8} label="" />
+        <AvatarStack layers={me.layers} scale={1.5} label="" />
       </div>
     </div>
   );

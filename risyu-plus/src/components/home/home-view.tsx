@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { GachaHomeCard } from "@/components/gacha/home-avatars";
+import { RedDot, useBadges } from "@/components/gacha/badges";
 import { Avatar, Who, usePeople } from "@/components/people";
 import { ErrorText } from "@/components/ui";
 import { APP_VERSION } from "@/lib/version";
@@ -41,6 +42,7 @@ export function HomeView() {
   const [data, setData] = useState<Home | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [newVer, setNewVer] = useState(false);
+  const badges = useBadges();
   useEffect(() => { const t = setTimeout(() => setNewVer(seenVersion() !== APP_VERSION), 0); return () => clearTimeout(t); }, []);
 
   useEffect(() => {
@@ -68,6 +70,24 @@ export function HomeView() {
 
       <GachaHomeCard />
 
+      {badges && badges.exchange > 0 && (
+        <Link href="/gacha/exchange" className="relative block rounded-2xl border-2 border-[#f4a9c6] bg-[#fff0f6] p-4 text-sm font-bold text-[#6b3a56]">
+          <RedDot n={badges.exchange} className="-right-1.5 -top-1.5" />
+          🎁 アイテム交換のお願いが {badges.exchange} 件届いています。開いて返事をする →
+        </Link>
+      )}
+      {badges && badges.draw > 0 && (
+        <Link href="/gacha/draw" className="relative block rounded-2xl border-2 border-[#ffd37a] bg-[#fff8e6] p-4 text-sm font-bold text-[#6b3a56]">
+          <RedDot n={badges.draw} className="-right-1.5 -top-1.5" />
+          ✨ 新しいガチャが来ました！ 見にいく →
+        </Link>
+      )}
+      {badges && badges.minigame > 0 && (
+        <Link href="/gacha/minigame" className="relative block rounded-2xl border-2 border-[#c9b4ea] bg-[#f3ecfb] p-4 text-sm font-bold text-[#6b3a56]">
+          <RedDot n={badges.minigame} className="-right-1.5 -top-1.5" />
+          🀄 ふたり麻雀で、相手が待っています →
+        </Link>
+      )}
       {data.points.requests > 0 && (
         <Link href="/points" className="block rounded-2xl border border-accent bg-accent-soft p-4 text-sm font-medium">
           🎁 ご褒美券の使用申請が {data.points.requests} 件届いています。開いて確認する →
@@ -89,22 +109,24 @@ export function HomeView() {
         </Link>
       )}
 
-      <Link href="/money" className="block overflow-hidden rounded-3xl border-2 border-[#f4a9c6] bg-gradient-to-br from-[#fff0f6] to-[#f3ecfb] p-4 shadow-[0_4px_0_#f4a9c6] active:translate-y-px">
-        <p className="mb-2 flex items-center justify-between text-sm font-extrabold text-[#6b3a56]"><span>💰 お金の差引</span><span className="text-xs font-bold text-accent-strong">一覧へ →</span></p>
-        {!m.partnerExists ? (
-          <p className="text-sm text-muted">相手がまだ登録されていません。</p>
-        ) : (
-          <>
-            <p className="mb-3 text-lg font-extrabold text-[#6b3a56]" aria-live="polite">
-              {m.net === 0 ? "貸し借りはありません" : m.net > 0 ? `${partner}があなたに ${formatYen(m.net)} 返す` : `あなたが${partner}に ${formatYen(-m.net)} 返す`}
-            </p>
-            <div className="grid grid-cols-2 gap-2 text-center">
-              <div className="rounded-2xl bg-white/80 p-2"><p className="text-xs text-muted">{partner}の未払い 合計</p><p className="text-base font-extrabold">{formatYen(m.owedToMe)}</p></div>
-              <div className="rounded-2xl bg-white/80 p-2"><p className="text-xs text-muted">あなたの未払い 合計</p><p className="text-base font-extrabold">{formatYen(m.iOwe)}</p></div>
-            </div>
-          </>
-        )}
-      </Link>
+      {m.openCount > 0 && (
+        <Link href="/money" className="block overflow-hidden rounded-3xl border-2 border-[#f4a9c6] bg-gradient-to-br from-[#fff0f6] to-[#f3ecfb] p-4 shadow-[0_4px_0_#f4a9c6] active:translate-y-px">
+          <p className="mb-2 flex items-center justify-between text-sm font-extrabold text-[#6b3a56]"><span>💰 お金の差引</span><span className="text-xs font-bold text-accent-strong">一覧へ →</span></p>
+          {!m.partnerExists ? (
+            <p className="text-sm text-muted">相手がまだ登録されていません。</p>
+          ) : (
+            <>
+              <p className="mb-3 text-lg font-extrabold text-[#6b3a56]" aria-live="polite">
+                {m.net === 0 ? "貸し借りはありません" : m.net > 0 ? `${partner}があなたに ${formatYen(m.net)} 返す` : `あなたが${partner}に ${formatYen(-m.net)} 返す`}
+              </p>
+              <div className="grid grid-cols-2 gap-2 text-center">
+                <div className="rounded-2xl bg-white/80 p-2"><p className="text-xs text-muted">{partner}の未払い 合計</p><p className="text-base font-extrabold">{formatYen(m.owedToMe)}</p></div>
+                <div className="rounded-2xl bg-white/80 p-2"><p className="text-xs text-muted">あなたの未払い 合計</p><p className="text-base font-extrabold">{formatYen(m.iOwe)}</p></div>
+              </div>
+            </>
+          )}
+        </Link>
+      )}
 
       <Link href="/points" className="block rounded-3xl border-2 border-[#ffd37a] bg-gradient-to-br from-[#fff8e6] to-[#fff0f6] p-4 shadow-[0_4px_0_#ffd37a] active:translate-y-px">
         <p className="mb-2 flex items-center justify-between text-sm font-extrabold text-[#6b3a56]"><span>ポイカツ</span><span className="text-xs font-bold text-accent-strong">ひらく →</span></p>

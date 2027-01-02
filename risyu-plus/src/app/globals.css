@@ -134,8 +134,8 @@ body {
 @media (prefers-reduced-motion: reduce) { .ticket-pop, .mg-in, .mg-shake, .mg-rise { animation: none } }
 
 /* ほかの画面の端からのぞくアバター（のぞく動き） */
-@keyframes peek-l { 0% { transform: translateX(-100%) } 15%, 80% { transform: translateX(-28%) } 100% { transform: translateX(-100%) } }
-@keyframes peek-r { 0% { transform: translateX(100%) } 15%, 80% { transform: translateX(28%) } 100% { transform: translateX(100%) } }
+@keyframes peek-l { 0% { transform: translateX(-100%) } 15%, 80% { transform: translateX(-36%) } 100% { transform: translateX(-100%) } }
+@keyframes peek-r { 0% { transform: translateX(100%) } 15%, 80% { transform: translateX(36%) } 100% { transform: translateX(100%) } }
 .peek-l { animation: peek-l 4.2s ease-in-out both }
 .peek-r { animation: peek-r 4.2s ease-in-out both }
 @media (prefers-reduced-motion: reduce) { .peek-l, .peek-r { animation: none; display: none } }

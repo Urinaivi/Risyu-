@@ -13,7 +13,7 @@ import type { AskedLine, BaristaResult, BaristaState, PublicPlay } from "@/lib/g
 import { playSfx } from "@/lib/sfx";
 import { useAvatars } from "./avatar-data";
 import { AvatarStack } from "./avatar-stack";
-import { BackBtn, Badge, Bubble, DrinkCup, GameBtn, Panel, Pill, Screen, SceneBox, Sprite } from "./barista-ui";
+import { BackBtn, Badge, Bubble, DrinkCup, GameBtn, Panel, Pill, Screen, SceneBox, ServedDrink, Sprite } from "./barista-ui";
 import { ArtPad, GrindPad, PourPad } from "./barista-parts";
 import { CustomerModal, UserBadge, UserModal } from "./barista-user";
 
@@ -46,6 +46,7 @@ export function BaristaView({ isAdmin = false }: { isAdmin?: boolean }) {
   const [asked, setAsked] = useState<Asked[]>([]);
   const [res, setRes] = useState<BaristaResult | null>(null);
   const [userOpen, setUserOpen] = useState(false);
+  const [served, setServed] = useState<Drink | null>(null);
   const { data: avs, load: loadAv } = useAvatars();
   useEffect(() => { const t = setTimeout(() => void loadAv(), 0); return () => clearTimeout(t); }, [loadAv]);
   const me: Layer[] | null = avs?.avatars.find((x) => x.isMe)?.layers ?? null;
@@ -66,8 +67,8 @@ export function BaristaView({ isAdmin = false }: { isAdmin?: boolean }) {
   const leave = () => { setPhase("title"); setErr(null); void load(); };
 
   if (phase === "talk" && play) return <Talk play={play} st={st} asked={asked} setAsked={setAsked} me={me} onExit={leave} onNext={() => { setPhase("craft"); playSfx("whoosh"); }} />;
-  if (phase === "craft" && play) return <Craft play={play} asked={asked} catalog={st?.catalog ?? CATALOG} rank={play.rank} onExit={leave} onDone={(r) => { setRes(r); setPhase("result"); void load(); }} />;
-  if (phase === "result" && res) return <Result res={res} me={me} onHome={() => router.push("/")} onAgain={() => { setPhase("title"); setRes(null); setPlay(null); }} />;
+  if (phase === "craft" && play) return <Craft play={play} asked={asked} catalog={st?.catalog ?? CATALOG} rank={play.rank} onExit={leave} onDone={(r, dr) => { setRes(r); setServed(dr); setPhase("result"); void load(); }} />;
+  if (phase === "result" && res) return <Result res={res} drink={served} me={me} onHome={() => router.push("/")} onAgain={() => { setPhase("title"); setRes(null); setPlay(null); }} />;
 
   // ---- タイトル ----
   const canPlay = !!st && (st.left > 0 || !!st.play);
@@ -144,7 +145,7 @@ function Talk({ play, st, asked, setAsked, me, onExit, onNext }: { play: PublicP
 const STEPS = ["ベース", "コーヒー豆", "挽き方", "抽出方法", "ミルク", "シロップ", "トッピング", "ラテアート", "その他の調整"] as const;
 const TITLES = ["ベースを選ぼう", "コーヒー豆を選ぼう", "挽き方を選んで、豆をひこう", "抽出方法を選んで、いれよう", "ミルクを選んで、そそごう", "シロップを選ぼう", "トッピングを選ぼう", "ラテアートを選んで、えがこう", "仕上げの調整をしよう"];
 const CAT_OF = ["base", "bean", "grind", "ext", "milk", "syrup", "topping", "art"] as const;
-function Craft({ play, asked, catalog, rank, onExit, onDone }: { play: PublicPlay; asked: Asked[]; catalog: Catalog; rank: number; onExit: () => void; onDone: (r: BaristaResult) => void }) {
+function Craft({ play, asked, catalog, rank, onExit, onDone }: { play: PublicPlay; asked: Asked[]; catalog: Catalog; rank: number; onExit: () => void; onDone: (r: BaristaResult, d: Drink) => void }) {
   const [step, setStep] = useState(0);
   const [d, setD] = useState<Drink>(NEW_DRINK());
   const [ops, setOps] = useState<Ops>({ grind: 0, art: 0 });
@@ -164,7 +165,7 @@ function Craft({ play, asked, catalog, rank, onExit, onDone }: { play: PublicPla
     if (busy) return; setBusy(true); setErr(null);
     const r = await callApi<BaristaResult>("POST", "/api/gacha/barista/finish", { playId: play.playId, drink: d, ops });
     setBusy(false);
-    if (r.ok) onDone(r.data); else setErr(r.message);
+    if (r.ok) onDone(r.data, d); else setErr(r.message);
   }
   const artStep = step === 7 && d.art !== "none";
   const [who, setWho] = useState(false);
@@ -281,7 +282,7 @@ function TasteBars({ taste, target }: { taste: Taste; target?: Taste }) {
 }
 
 // ---- 結果（仕様の順番：飲む → 感想 → 満足度 → 詳細・良かった点・改善点 → 経験値・ランク → チケット → ホームへ） ----
-function Result({ res, me, onHome, onAgain }: { res: BaristaResult; me: Layer[] | null; onHome: () => void; onAgain: () => void }) {
+function Result({ res, drink, me, onHome, onAgain }: { res: BaristaResult; drink: Drink | null; me: Layer[] | null; onHome: () => void; onAgain: () => void }) {
   const e = res.eval;
   const rankUp = res.exp.rank > res.exp.prevRank;
   const pages = useMemo(() => ["drink", "comment", "sat", "detail", "exp", ...(rankUp ? ["rankup"] : []), "pay"] as const, [rankUp]);
@@ -303,7 +304,7 @@ function Result({ res, me, onHome, onAgain }: { res: BaristaResult; me: Layer[] 
       {showCustomer && <CustomerFront sprite={res.customer.sprite} name={res.customer.name} />}
       {!last && page !== "drink" && <div className={`absolute ${RIGHT} top-3`}><GameBtn variant="sub" className="!min-h-10 !px-4 !text-xs" onClick={() => { setPi(pages.length - 1); }}>SKIP ▶</GameBtn></div>}
 
-      {page === "drink" && <div className="absolute inset-0 flex flex-col items-center justify-center"><Bubble className="gacha-pop text-center">{res.customer.name} さんが、ゆっくり飲んでいます… <span className="inline-block animate-bounce" aria-hidden>☕</span></Bubble><p className="mt-2 rounded-full bg-white/80 px-3 py-1 text-xs font-bold">{res.drinkName}</p></div>}
+      {page === "drink" && <div className="absolute inset-0 flex flex-col items-center justify-center"><Bubble className="gacha-pop text-center">{res.customer.name} さんが、ゆっくり飲んでいます… <span className="inline-block animate-bounce" aria-hidden>☕</span></Bubble>{drink && <ServedDrink d={drink} taste={e.taste} className="mt-20 h-[20dvh] w-auto drop-shadow" />}<p className="mt-2 rounded-full bg-white/80 px-3 py-1 text-xs font-bold">{res.drinkName}</p></div>}
 
       {page === "comment" && (
         <>

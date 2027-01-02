@@ -1,5 +1,5 @@
 "use client";
-import { Who } from "@/components/people";
+import { Who, usePeople } from "@/components/people";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Button, Card, ConfirmButton, ErrorText, Field, Modal, inputClass } from "@/components/ui";
@@ -7,6 +7,7 @@ import { callApi } from "@/lib/api-client";
 import { DISCLAIMER, type CycleInfo } from "@/lib/cycle-calc";
 import { addDays, diffDays, shiftMonth, weekday } from "@/lib/date";
 import { todayJst } from "@/components/money/use-money";
+import { CyclePartnerView } from "./cycle-partner";
 
 type Memo = { id: string; date: string; body: string; createdByName: string; mine: boolean; version: number };
 type Period = { id: string; start: string; end: string | null; version: number };
@@ -216,6 +217,8 @@ function DayPanel({ day, data, onChanged, onClose }: { day: string; data: Calend
 
 // ---------- 生理の記録と予測 ----------
 export function CycleView() {
+  const { partner } = usePeople();
+  const partnerName = partner?.nickname;
   const [data, setData] = useState<CycleData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showChecks, setShowChecks] = useState(false);
@@ -235,6 +238,7 @@ export function CycleView() {
   }, []);
 
   if (!data) return <div className="flex flex-col gap-4"><ErrorText message={error} /><p className="text-sm text-muted">読み込み中…</p></div>;
+  if (!data.canEdit) return <CyclePartnerView today={data.today} cycle={data.cycle} periods={data.periods} averagePeriod={data.averagePeriod} partnerName={partnerName} />;
   const c = data.cycle;
   const q = c.uncertain ? "？" : "";
 
