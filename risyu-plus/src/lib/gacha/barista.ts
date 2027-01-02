@@ -6,11 +6,12 @@ export type TasteKey = (typeof TASTE_KEYS)[number];
 export type Taste = Record<TasteKey, number>;
 export const TASTE_LABEL: Record<TasteKey, string> = { sweet: "甘さ", bitter: "苦味", acid: "酸味", body: "コク", aroma: "香り", milk: "ミルク感", temp: "温度" };
 
-export type Item = { id: string; name: string; emoji: string; rank: number; d: Partial<Taste>; note: string };
+export type Item = { id: string; name: string; emoji: string; rank: number; d: Partial<Taste>; note: string; bases?: string[] };   // bases：抽出方法だけ。どのベースで使えるか
 export type Category = "base" | "bean" | "grind" | "ext" | "milk" | "syrup" | "topping" | "art";
-const it = (id: string, name: string, emoji: string, rank: number, note: string, d: Partial<Taste> = {}): Item => ({ id, name, emoji, rank, d, note });
+const it = (id: string, name: string, emoji: string, rank: number, note: string, d: Partial<Taste> = {}, bases?: string[]): Item => (bases ? { id, name, emoji, rank, d, note, bases } : { id, name, emoji, rank, d, note });
+export type Catalog = Record<Category, Item[]>;
 
-export const CATALOG: Record<Category, Item[]> = {
+export const CATALOG: Catalog = {
   base: [
     it("espresso", "エスプレッソ（ホット）", "☕", 1, "ぎゅっと濃い、あたたかいベース", { bitter: 35, body: 35, aroma: 25, acid: 10 }),
     it("drip", "ドリップ（ホット）", "🫖", 1, "すっきり、あたたかいベース", { bitter: 22, body: 18, aroma: 30, acid: 18 }),
@@ -33,12 +34,12 @@ export const CATALOG: Record<Category, Item[]> = {
     it("xfine", "極細挽き", "⚙️", 4, "とても濃い。苦味が強く出る", { bitter: 12, body: 8, acid: -6 }),
   ],
   ext: [
-    it("machine", "エスプレッソマシン", "🔧", 1, "圧力でぎゅっと抽出", { body: 8, bitter: 4, aroma: 2 }),
-    it("paper", "ペーパードリップ", "📜", 1, "雑味が少なく、すっきり", { aroma: 4, acid: 2 }),
-    it("press", "フレンチプレス", "🫙", 2, "豆の油分まで味わう", { body: 12, bitter: 2 }),
-    it("colddrip", "水出し", "💧", 3, "まろやかで、苦味がやさしい", { acid: -4, bitter: -6, sweet: 4, body: 2 }),
-    it("siphon", "サイフォン", "🧪", 6, "香りが華やかに立つ", { aroma: 10, sweet: 3 }),
-    it("aeropress", "エアロプレス", "💉", 7, "クリアで、コクもある", { body: 6, aroma: 5 }),
+    it("machine", "エスプレッソマシン", "🔧", 1, "圧力でぎゅっと抽出", { body: 8, bitter: 4, aroma: 2 }, ["espresso"]),
+    it("paper", "ペーパードリップ", "📜", 1, "雑味が少なく、すっきり", { aroma: 4, acid: 2 }, ["drip"]),
+    it("press", "フレンチプレス", "🫙", 2, "豆の油分まで味わう", { body: 12, bitter: 2 }, ["drip", "cold"]),
+    it("colddrip", "水出し", "💧", 3, "まろやかで、苦味がやさしい", { acid: -4, bitter: -6, sweet: 4, body: 2 }, ["cold"]),
+    it("siphon", "サイフォン", "🧪", 6, "香りが華やかに立つ", { aroma: 10, sweet: 3 }, ["drip"]),
+    it("aeropress", "エアロプレス", "💉", 7, "クリアで、コクもある", { body: 6, aroma: 5 }, ["espresso"]),
   ],
   milk: [
     it("none", "ミルクなし", "🚫", 1, "ブラックで"),
@@ -75,10 +76,10 @@ export const CATALOG: Record<Category, Item[]> = {
 };
 export const CATEGORY_LABEL: Record<Category, string> = { base: "ベース", bean: "コーヒー豆", grind: "挽き方", ext: "抽出方法", milk: "ミルク", syrup: "シロップ", topping: "トッピング", art: "ラテアート" };
 export const CATEGORIES = Object.keys(CATALOG) as Category[];
-export const findItem = (cat: Category, id: string): Item | undefined => CATALOG[cat].find((x) => x.id === id);
+export const findItem = (cat: Category, id: string, catalog: Catalog = CATALOG): Item | undefined => catalog[cat].find((x) => x.id === id);
 
-/** ベースごとに、使える抽出方法 */
-export const EXT_FOR_BASE: Record<string, string[]> = { espresso: ["machine", "aeropress"], drip: ["paper", "press", "siphon"], cold: ["colddrip", "press"] };
+/** そのベースで使える抽出方法（id） */
+export const extFor = (base: string, catalog: Catalog = CATALOG): string[] => catalog.ext.filter((x) => (x.bases ?? []).includes(base)).map((x) => x.id);
 /** 温度のスライダーの範囲（ホット／アイス） */
 export const TEMP_RANGE = { hot: [50, 100], cold: [0, 45] } as const;
 export const isCold = (base: string) => base === "cold";
@@ -97,11 +98,11 @@ export type Drink = {
 export type Ops = { grind: number; art: number };   // 挽くスワイプの出来（0〜100）／ラテアートのなぞり精度（0〜100）
 
 const clamp = (v: number, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, v));
-export function computeTaste(d: Drink): Taste {
+export function computeTaste(d: Drink, catalog: Catalog = CATALOG): Taste {
   const t: Taste = { sweet: 0, bitter: 0, acid: 0, body: 0, aroma: 0, milk: 0, temp: 0 };
   const add = (x: Partial<Taste> | undefined, k = 1) => { if (x) for (const key of TASTE_KEYS) t[key] += (x[key] ?? 0) * k; };
-  for (const cat of ["base", "bean", "grind", "ext", "syrup", "topping"] as const) add(findItem(cat, d[cat])?.d);
-  add(findItem("milk", d.milk)?.d, d.milk === "none" ? 0 : 0.5 + clamp(d.milkPos) / 100);
+  for (const cat of ["base", "bean", "grind", "ext", "syrup", "topping"] as const) add(findItem(cat, d[cat], catalog)?.d);
+  add(findItem("milk", d.milk, catalog)?.d, d.milk === "none" ? 0 : 0.5 + clamp(d.milkPos) / 100);
   const e = clamp(d.extractPos) - 50;
   t.bitter += e * 0.3; t.acid -= e * 0.3; t.body += e * 0.15;   // 長く抽出（右）→ 苦く・コクが出る／短く（左）→ 酸っぱく軽い
   t.sweet += SUGAR_D[d.sugar] ?? 0;
@@ -109,13 +110,13 @@ export function computeTaste(d: Drink): Taste {
   for (const k of TASTE_KEYS) t[k] = Math.round(clamp(t[k]));
   return t;
 }
-export function validateDrink(d: Drink, rank: number): string | null {
+export function validateDrink(d: Drink, rank: number, catalog: Catalog = CATALOG): string | null {
   for (const cat of CATEGORIES) {
-    const it = findItem(cat, d[cat]);
+    const it = findItem(cat, d[cat], catalog);
     if (!it) return "材料の指定が正しくありません";
     if (it.rank > rank) return `「${it.name}」は、まだ使えません（ランク${it.rank}で解放）`;
   }
-  if (!(EXT_FOR_BASE[d.base] ?? []).includes(d.ext)) return "このベースでは、その抽出方法は使えません";
+  if (!extFor(d.base, catalog).includes(d.ext)) return "このベースでは、その抽出方法は使えません";
   if (d.milk === "none" && d.art !== "none") return "ラテアートには、ミルクが必要です";
   if (![0, 1, 2].includes(d.sugar)) return "砂糖の量が正しくありません";
   for (const v of [d.extractPos, d.milkPos, d.temp]) if (!Number.isFinite(v) || v < 0 || v > 100) return "ゲージの値が正しくありません";
@@ -189,6 +190,23 @@ export const DEFAULT_BARISTA_CFG: BaristaCfg = {
 export const rankOf = (exp: number, expAt: number[]) => { let r = 1; for (let i = 1; i < expAt.length; i++) if (exp >= expAt[i]) r = i + 1; return Math.min(MAX_RANK, r); };
 export const salaryOf = (cfg: BaristaCfg, rank: number, g: Grade) => (cfg.baseSalary[Math.min(MAX_RANK, Math.max(1, rank)) - 1] ?? 0) + (cfg.bonus[g] ?? 0);
 /** そのランクで、新しく解放される材料 */
-export function unlockedAt(rank: number): { cat: Category; item: Item }[] {
-  return CATEGORIES.flatMap((cat) => CATALOG[cat].filter((x) => x.rank === rank).map((item) => ({ cat, item })));
+export function unlockedAt(rank: number, catalog: Catalog = CATALOG): { cat: Category; item: Item }[] {
+  return CATEGORIES.flatMap((cat) => catalog[cat].filter((x) => x.rank === rank).map((item) => ({ cat, item })));
+}
+
+// ---- 材料の編集（管理画面）：もとの材料 + 編集・追加・かくす ----
+export type CatalogOverrides = { edits: Record<string, Item>; added: { cat: Category; item: Item }[]; hidden: string[] };
+export const EMPTY_OVERRIDES: CatalogOverrides = { edits: {}, added: [], hidden: [] };
+export const itemKey = (cat: Category, id: string) => `${cat}:${id}`;
+/** 最初に使う材料・「なし」は、かくせない（ドリンクが作れなくなるため） */
+export const PROTECTED_ITEMS = new Set(["base:espresso", "base:drip", "bean:colombia", "grind:medium", "ext:paper", "milk:none", "syrup:none", "topping:none", "art:none", "art:heart"]);
+export const CUSTOM_CATEGORIES: Category[] = ["bean", "grind", "ext", "milk", "syrup", "topping"];
+export function applyCatalog(ov: CatalogOverrides = EMPTY_OVERRIDES, base: Catalog = CATALOG): Catalog {
+  const out = {} as Catalog;
+  for (const cat of CATEGORIES) {
+    const list = base[cat].map((x) => ov.edits[itemKey(cat, x.id)] ?? x);
+    for (const a of ov.added) if (a.cat === cat) list.push(a.item);
+    out[cat] = list.filter((x) => PROTECTED_ITEMS.has(itemKey(cat, x.id)) || !ov.hidden.includes(itemKey(cat, x.id)));
+  }
+  return out;
 }

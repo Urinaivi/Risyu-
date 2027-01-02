@@ -6,22 +6,22 @@ import { callApi } from "@/lib/api-client";
 import { showTicketGet } from "@/lib/gacha/ticket-popup";
 import { CANVAS_H, CANVAS_W, type Layer } from "@/lib/gacha/avatar";
 import {
-  CATALOG, EXT_FOR_BASE, TASTE_KEYS, TASTE_LABEL, TEMP_RANGE, computeTaste, isCold,
-  type Category, type Drink, type Grade, type Ops, type Taste,
+  CATALOG, extFor, TASTE_KEYS, TASTE_LABEL, TEMP_RANGE, computeTaste, isCold,
+  type Catalog, type Category, type Drink, type Grade, type Ops, type Taste,
 } from "@/lib/gacha/barista";
-import type { BaristaResult, BaristaState, PublicPlay } from "@/lib/gacha/barista-types";
+import type { AskedLine, BaristaResult, BaristaState, PublicPlay } from "@/lib/gacha/barista-types";
 import { playSfx } from "@/lib/sfx";
 import { useAvatars } from "./avatar-data";
 import { AvatarStack } from "./avatar-stack";
 import { BackBtn, Badge, Bubble, DrinkCup, GameBtn, Panel, Pill, Screen, SceneBox, Sprite } from "./barista-ui";
 import { ArtPad, Gauge, GrindPad } from "./barista-parts";
+import { CustomerModal, UserBadge, UserModal } from "./barista-user";
 
-const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
-const OUT = { win: "勝ち 🎉", lose: "負け", tie: "引き分け", none: "—" } as const;
 const GRADE_COL: Record<Grade, string> = { S: "#e0457b", A: "#e8590c", B: "#2f9e44", C: "#1c7ed6", D: "#868e96" };
 const NEW_DRINK = (): Drink => ({ base: "drip", bean: "colombia", grind: "medium", ext: "paper", milk: "none", syrup: "none", topping: "none", art: "none", sugar: 0, extractPos: 50, milkPos: 50, temp: 80 });
 type Phase = "title" | "talk" | "craft" | "result";
-type Asked = { id: string; q: string; a: string };
+type Asked = AskedLine;
+const LEFT = "left-[max(0.75rem,env(safe-area-inset-left))]", RIGHT = "right-[max(0.75rem,env(safe-area-inset-right))]";
 
 /** 自分のアバター：カウンターのむこうに立つ（下半身はカウンターでかくれる） */
 function MeBehindCounter({ layers }: { layers: Layer[] | null }) {
@@ -36,7 +36,7 @@ function CustomerFront({ sprite, name }: { sprite: number; name: string }) {
   return <Sprite n={sprite} name={name} className="pointer-events-none absolute left-[1%] bottom-0" style={{ height: "64dvh", transform: "translateY(20%)" }} />;
 }
 
-export function BaristaView() {
+export function BaristaView({ isAdmin = false }: { isAdmin?: boolean }) {
   const router = useRouter();
   const [st, setSt] = useState<BaristaState | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -45,7 +45,7 @@ export function BaristaView() {
   const [play, setPlay] = useState<PublicPlay | null>(null);
   const [asked, setAsked] = useState<Asked[]>([]);
   const [res, setRes] = useState<BaristaResult | null>(null);
-  const [stats, setStats] = useState(false);
+  const [userOpen, setUserOpen] = useState(false);
   const { data: avs, load: loadAv } = useAvatars();
   useEffect(() => { const t = setTimeout(() => void loadAv(), 0); return () => clearTimeout(t); }, [loadAv]);
   const me: Layer[] | null = avs?.avatars.find((x) => x.isMe)?.layers ?? null;
@@ -65,8 +65,8 @@ export function BaristaView() {
   }
   const leave = () => { setPhase("title"); setErr(null); void load(); };
 
-  if (phase === "talk" && play) return <Talk play={play} asked={asked} setAsked={setAsked} me={me} onExit={leave} onNext={() => { setPhase("craft"); playSfx("whoosh"); }} />;
-  if (phase === "craft" && play) return <Craft play={play} rank={play.rank} onExit={leave} onDone={(r) => { setRes(r); setPhase("result"); void load(); }} />;
+  if (phase === "talk" && play) return <Talk play={play} st={st} asked={asked} setAsked={setAsked} me={me} onExit={leave} onNext={() => { setPhase("craft"); playSfx("whoosh"); }} />;
+  if (phase === "craft" && play) return <Craft play={play} asked={asked} catalog={st?.catalog ?? CATALOG} rank={play.rank} onExit={leave} onDone={(r) => { setRes(r); setPhase("result"); void load(); }} />;
   if (phase === "result" && res) return <Result res={res} me={me} onHome={() => router.push("/")} onAgain={() => { setPhase("title"); setRes(null); setPlay(null); }} />;
 
   // ---- タイトル ----
@@ -74,7 +74,8 @@ export function BaristaView() {
   return (
     <Screen>
       <SceneBox kind="cafe" dim={0.1} />
-      <div className="absolute left-3 top-3"><Link href="/gacha/minigame" aria-label="ミニゲーム一覧へ" className="flex h-11 min-w-11 items-center justify-center rounded-2xl border-2 border-[#e8c9bb] bg-[#fff4ee]/95 px-3 text-lg font-extrabold shadow-[0_3px_0_#d9b4a4]">←</Link></div>
+      <div className={`absolute z-10 ${LEFT} top-3`}><Link href="/gacha/minigame" className="flex h-12 items-center justify-center gap-1 rounded-2xl border-2 border-[#e8c9bb] bg-[#fff4ee]/95 px-4 text-sm font-extrabold shadow-[0_3px_0_#d9b4a4] active:translate-y-0.5">◀ ミニゲームにもどる</Link></div>
+      <div className={`absolute z-10 ${RIGHT} top-3`}><UserBadge st={st} me={me} onClick={() => setUserOpen(true)} /></div>
       <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4">
         <div className="relative rounded-[3rem] border-4 border-[#e8c9bb] bg-[#fff8f3] px-10 py-5 text-center shadow-[0_5px_0_#d9b4a4]">
           <span className="absolute -top-4 left-1/2 -translate-x-1/2 text-3xl" aria-hidden>🎀</span>
@@ -83,7 +84,7 @@ export function BaristaView() {
         </div>
         {st && (
           <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
-            <Badge>ランク {st.rank}：{st.rankName}</Badge>
+            <Badge>{st.rankName}</Badge>
             <Badge>のこり {st.left} 回</Badge>
             <Badge>最高 {st.high ?? "—"} 点</Badge>
           </div>
@@ -92,64 +93,40 @@ export function BaristaView() {
         {err && <p role="alert" className="rounded-xl bg-white/90 px-3 py-1 text-sm font-bold text-[#c0392b]">{err}</p>}
         <div className="mt-1 flex gap-2">
           <Link href="/gacha/minigame/barista/dex" className="flex min-h-11 items-center rounded-full border-2 border-[#e8c9bb] bg-[#fff4ee]/95 px-5 text-sm font-extrabold shadow-[0_3px_0_#d9b4a4]">📖 図鑑</Link>
-          <GameBtn variant="sub" className="!min-h-11 !px-5 !text-sm" onClick={() => setStats(true)}>🏆 成績</GameBtn>
+          {isAdmin && <Link href="/gacha/minigame/barista/admin" className="flex min-h-11 items-center rounded-full border-2 border-[#e8c9bb] bg-[#fff4ee]/95 px-5 text-sm font-extrabold shadow-[0_3px_0_#d9b4a4]">⚙️ 管理</Link>}
         </div>
       </div>
-      {stats && st && (
-        <div className="absolute inset-0 z-[110] flex items-center justify-center bg-[#4a2a1e]/45 p-3" onClick={() => setStats(false)}>
-          <Panel className="max-h-[88dvh] w-full max-w-2xl overflow-y-auto p-4">
-            <div onClick={(e) => e.stopPropagation()}>
-              <div className="mb-2 flex items-center justify-between"><h2 className="text-lg font-extrabold">🏆 成績</h2><GameBtn variant="sub" className="!min-h-10 !px-4 !text-sm" onClick={() => setStats(false)}>とじる</GameBtn></div>
-              <div className="mb-3 rounded-2xl bg-white/70 p-3 text-center">
-                <p className="font-extrabold">ランク {st.rank}：{st.rankName}</p>
-                <div className="my-1 h-3 overflow-hidden rounded-full bg-[#f1ddd2]"><div className="h-full rounded-full bg-[#e9799f]" style={{ width: st.rankTo === null ? "100%" : `${Math.min(100, ((st.exp - st.rankFrom) / (st.rankTo - st.rankFrom)) * 100)}%` }} /></div>
-                <p className="text-xs">{st.rankTo === null ? "いちばん上のランクです！" : `次のランクまで あと ${st.rankTo - st.exp} 経験値`}</p>
-                <p className="mt-1 text-xs">いまの給料：基本 {st.salary.base} 枚 ＋ 満足度ボーナス（S {st.salary.bonus.S}／A {st.salary.bonus.A}／B {st.salary.bonus.B}／C {st.salary.bonus.C}／D {st.salary.bonus.D}）</p>
-              </div>
-              <div className="grid grid-cols-2 gap-2 text-center">
-                <div className="rounded-2xl bg-white/70 p-2"><p className="text-xs">あなたの今日の最高</p><p className="text-2xl font-extrabold">{st.best ?? "—"}<span className="text-xs"> 点</span></p><p className="text-[11px]">ハイスコア {st.high ?? "—"}</p></div>
-                <div className="rounded-2xl bg-white/70 p-2"><p className="text-xs">{st.partner?.nickname ?? "相手"}の今日の最高</p><p className="text-2xl font-extrabold">{st.partner?.best ?? "—"}<span className="text-xs"> 点</span></p><p className="text-[11px]">ハイスコア {st.partnerHigh ?? "—"}</p></div>
-              </div>
-              <p className="mt-2 text-center text-xs">その日の最高の満足度で勝負！ 勝った人は、あしたチケット {st.winBonus} 枚（引き分けはふたりとも）／いまのチケット {st.tickets.toLocaleString("ja-JP")} 枚</p>
-              {st.partner && (
-                <div className="mt-3"><p className="mb-1 text-sm font-extrabold">対戦成績　あなた {st.wins.me} 勝 ー {st.partner.nickname} {st.wins.partner} 勝</p>
-                  {st.results.length === 0 ? <p className="text-sm">まだ、勝負がついた日はありません。</p> : (
-                    <ul className="flex flex-col text-sm">{st.results.map((r) => <li key={r.day} className="flex items-center justify-between gap-2 border-b border-[#ecd5c9] py-1.5"><span>{md(r.day)}</span><span>{r.me ?? "—"} 対 {r.partner ?? "—"}</span><span className="font-bold">{OUT[r.outcome]}</span></li>)}</ul>
-                  )}
-                </div>
-              )}
-            </div>
-          </Panel>
-        </div>
-      )}
+      {userOpen && st && <UserModal st={st} me={me} onClose={() => setUserOpen(false)} />}
     </Screen>
   );
 }
 
 // ---- 会話 ----
-function Talk({ play, asked, setAsked, me, onExit, onNext }: { play: PublicPlay; asked: Asked[]; setAsked: (a: Asked[]) => void; me: Layer[] | null; onExit: () => void; onNext: () => void }) {
+function Talk({ play, st, asked, setAsked, me, onExit, onNext }: { play: PublicPlay; st: BaristaState | null; asked: Asked[]; setAsked: (a: Asked[]) => void; me: Layer[] | null; onExit: () => void; onNext: () => void }) {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const left = 3 - asked.length;
+  const [userOpen, setUserOpen] = useState(false);
   async function ask(id: string) {
     if (busy) return;
     setBusy(true); setErr(null);
     const r = await callApi<Asked>("POST", "/api/gacha/barista/ask", { playId: play.playId, question: id });
     setBusy(false);
-    if (r.ok) { playSfx("pop"); setAsked([...asked, { id: r.data.id, q: r.data.q, a: r.data.a }]); } else setErr(r.message);
+    if (r.ok) { playSfx("pop"); setAsked([...asked, { id: r.data.id, q: r.data.q, a: r.data.a, hint: r.data.hint ?? null }]); } else setErr(r.message);
   }
   const last = asked[asked.length - 1];
   return (
     <Screen>
       <SceneBox kind="counter"><MeBehindCounter layers={me} /></SceneBox>
       <CustomerFront sprite={play.customer.sprite} name={play.customer.name} />
-      <div className="absolute left-3 top-3 flex items-center gap-2"><BackBtn onClick={onExit} label="あとで続ける" /><Badge>質問 {asked.length}/3</Badge></div>
-      <div className="absolute right-3 top-3"><GameBtn variant="sub" className="!min-h-10 !px-4 !text-xs" onClick={onNext}>SKIP ▶</GameBtn></div>
+      <div className={`absolute ${LEFT} top-3 flex items-center gap-2`}><BackBtn onClick={onExit} label="あとで続ける" /><Badge>質問 {asked.length}/3</Badge></div>
+      <div className={`absolute ${RIGHT} top-3 flex items-center gap-2`}><GameBtn variant="sub" className="!min-h-10 !px-4 !text-xs" onClick={onNext}>SKIP ▶</GameBtn><UserBadge st={st} me={me} onClick={() => setUserOpen(true)} /></div>
+      {userOpen && st && <UserModal st={st} me={me} onClose={() => setUserOpen(false)} />}
       <Bubble className="absolute left-[3%] top-[17%] max-w-[38vw]">
         <span className="mb-1 block text-xs text-[#a87866]">{play.customer.name} さん</span>
         {last ? <><span className="mb-1 block text-xs text-[#a87866]">「{last.q}」</span>{last.a}</> : play.intro.map((t, i) => <span key={i} className="block">{t}</span>)}
       </Bubble>
-      <div className="absolute bottom-3 right-3 top-14 flex w-[41vw] min-w-[15rem] flex-col gap-2">
+      <div className="absolute bottom-3 right-3 top-[4.5rem] flex w-[41vw] min-w-[15rem] flex-col gap-2">
         <Pill className="text-base">追加で質問しよう！（あと {left} 回）</Pill>
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
           {play.questions.filter((q) => !asked.some((a) => a.id === q.id)).map((q) => (
@@ -167,22 +144,22 @@ function Talk({ play, asked, setAsked, me, onExit, onNext }: { play: PublicPlay;
 const STEPS = ["ベース", "コーヒー豆", "挽き方", "抽出方法", "ミルク", "シロップ", "トッピング", "ラテアート", "その他の調整"] as const;
 const TITLES = ["ベースを選ぼう", "コーヒー豆を選ぼう", "挽き方を選んで、豆をひこう", "抽出方法を選んで、いれよう", "ミルクを選んで、そそごう", "シロップを選ぼう", "トッピングを選ぼう", "ラテアートを選んで、えがこう", "仕上げの調整をしよう"];
 const CAT_OF = ["base", "bean", "grind", "ext", "milk", "syrup", "topping", "art"] as const;
-function Craft({ play, rank, onExit, onDone }: { play: PublicPlay; rank: number; onExit: () => void; onDone: (r: BaristaResult) => void }) {
+function Craft({ play, asked, catalog, rank, onExit, onDone }: { play: PublicPlay; asked: Asked[]; catalog: Catalog; rank: number; onExit: () => void; onDone: (r: BaristaResult) => void }) {
   const [step, setStep] = useState(0);
   const [d, setD] = useState<Drink>(NEW_DRINK());
   const [ops, setOps] = useState<Ops>({ grind: 0, art: 0 });
   const [t, setT] = useState({ ext: false, milk: false, art: false });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const taste = useMemo(() => computeTaste(d), [d]);
+  const taste = useMemo(() => computeTaste(d, catalog), [d, catalog]);
   const set = (p: Partial<Drink>) => setD((x) => ({ ...x, ...p }));
   const cold = isCold(d.base);
   const [lo, hi] = cold ? TEMP_RANGE.cold : TEMP_RANGE.hot;
-  function pickBase(id: string) { const exts = EXT_FOR_BASE[id]; set({ base: id, ext: exts.includes(d.ext) ? d.ext : exts[0], temp: id === "cold" ? 20 : 80 }); }
+  function pickBase(id: string) { const exts = extFor(id, catalog); set({ base: id, ext: exts.includes(d.ext) ? d.ext : exts[0], temp: id === "cold" ? 20 : 80 }); }
   const cat: Category | null = step < 8 ? CAT_OF[step] : null;
-  const items = cat ? CATALOG[cat].filter((x) => (cat === "ext" ? EXT_FOR_BASE[d.base].includes(x.id) : cat === "art" && d.milk === "none" ? x.id === "none" : true)) : [];
+  const items = cat ? catalog[cat].filter((x) => (cat === "ext" ? extFor(d.base, catalog).includes(x.id) : cat === "art" && d.milk === "none" ? x.id === "none" : true)) : [];
   const canNext = (step !== 3 || t.ext) && (step !== 4 || d.milk === "none" || t.milk) && (step !== 7 || d.art === "none" || t.art);
-  const picked = cat ? CATALOG[cat].find((x) => x.id === d[cat]) : null;
+  const picked = cat ? catalog[cat].find((x) => x.id === d[cat]) : null;
   async function serve() {
     if (busy) return; setBusy(true); setErr(null);
     const r = await callApi<BaristaResult>("POST", "/api/gacha/barista/finish", { playId: play.playId, drink: d, ops });
@@ -190,15 +167,40 @@ function Craft({ play, rank, onExit, onDone }: { play: PublicPlay; rank: number;
     if (r.ok) onDone(r.data); else setErr(r.message);
   }
   const artStep = step === 7 && d.art !== "none";
+  const [who, setWho] = useState(false);
   return (
     <Screen>
       <SceneBox kind="cafe" dim={0.08}><CustomerAtCounter sprite={play.customer.sprite} name={play.customer.name} /></SceneBox>
-      <div className="absolute left-3 top-3 flex items-center gap-2"><BackBtn onClick={onExit} label="あとで続ける" /><Badge>{step + 1}/9</Badge></div>
+      <div className={`absolute ${LEFT} top-3 flex items-center gap-2`}><BackBtn onClick={onExit} label="あとで続ける" /><Badge>{step + 1}/9</Badge></div>
       <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2"><Pill className="whitespace-nowrap">{TITLES[step]}</Pill></div>
-      {/* 左：ドリンクと操作 */}
-      <div className="absolute bottom-3 left-3 top-16 flex w-[37vw] min-w-[11rem] flex-col gap-2">
+      {/* 左端：お客さんのアイコン（タップで好みの詳細）と、聞いたことのチェックリスト */}
+      <div className="absolute bottom-3 left-3 top-16 flex w-[21vw] min-w-[8.5rem] flex-col gap-2">
+        <button type="button" onClick={() => setWho(true)} aria-label={`${play.customer.name}さんの詳しい情報`} className="flex shrink-0 items-center gap-2 rounded-2xl border-2 border-[#e8c9bb] bg-[#fff4ee]/95 p-1.5 text-left shadow-[0_3px_0_#d9b4a4] active:translate-y-0.5">
+          <span className="relative h-11 w-11 shrink-0 overflow-hidden rounded-full border-2 border-[#e8c9bb] bg-[#fde9e2]"><Sprite n={play.customer.sprite} name="" className="absolute left-1/2 top-[6%] max-w-none -translate-x-1/2" style={{ width: "150%" }} /></span>
+          <span className="min-w-0 text-xs font-extrabold leading-tight">{play.customer.name}<br /><span className="text-[10px] text-[#a87866]">タップで詳細</span></span>
+        </button>
+        <Panel className="min-h-0 flex-1 overflow-y-auto p-2">
+          <p className="mb-1 text-[11px] font-extrabold">聞いたこと</p>
+          {asked.length === 0 ? <p className="text-[11px]">質問はしませんでした</p> : (
+            <ul className="flex flex-col gap-1.5">
+              {asked.map((l) => {
+                const h = l.hint, ok = !!h && taste[h.key] >= h.lo - 5 && taste[h.key] <= h.hi + 5;
+                return (
+                  <li key={l.id} className={`flex items-start gap-1 rounded-xl px-1.5 py-1 text-[11px] leading-snug ${ok ? "bg-[#e6f6e8]" : "bg-white/70"}`}>
+                    <span aria-hidden className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border-2 text-[11px] font-extrabold ${h ? (ok ? "border-[#2f9e44] bg-[#2f9e44] text-white" : "border-[#c9a999] bg-white text-transparent") : "border-transparent"}`}>{h ? "✓" : "💬"}</span>
+                    <span><b>{h ? `${TASTE_LABEL[h.key]}：${h.word}` : l.q}</b>{h ? null : <><br />{l.a}</>}<span className="sr-only">{h ? (ok ? "できました" : "まだです") : ""}</span></span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Panel>
+      </div>
+      {who && <CustomerModal id={play.customer.id} onClose={() => setWho(false)} />}
+      {/* 中：ドリンクと操作 */}
+      <div className="absolute bottom-3 left-[calc(21vw+1.5rem)] top-16 flex w-[30vw] min-w-[10rem] flex-col gap-2">
         <div className="relative flex min-h-0 flex-1 items-center justify-center">
-          {artStep ? <ArtPad key={d.art} kind={d.art} onResult={(s) => { setOps((o) => ({ ...o, art: s })); setT((x) => ({ ...x, art: true })); }} /> : <DrinkCup d={d} taste={taste} level={0.15 + step * 0.085} className="h-full max-h-[34dvh] w-auto" />}
+          {artStep ? <ArtPad key={d.art} kind={d.art} onResult={(s) => { setOps((o) => ({ ...o, art: s })); setT((x) => ({ ...x, art: true })); }} /> : <DrinkCup catalog={catalog} d={d} taste={taste} level={0.15 + step * 0.085} className="h-full max-h-[34dvh] w-auto" />}
         </div>
         <Panel className="shrink-0 p-2">
           {step === 2 && <GrindPad onChange={(p) => setOps((o) => ({ ...o, grind: p }))} />}
@@ -208,7 +210,7 @@ function Craft({ play, rank, onExit, onDone }: { play: PublicPlay; rank: number;
         </Panel>
       </div>
       {/* 右：材料えらび */}
-      <div className="absolute bottom-3 right-3 top-16 flex w-[40vw] min-w-[15rem] flex-col gap-2">
+      <div className="absolute bottom-3 right-3 top-16 flex w-[37vw] min-w-[14rem] flex-col gap-2">
         <Panel className="flex min-h-0 flex-1 flex-col p-2">
           <div className="min-h-0 flex-1 overflow-y-auto">
             {cat && (
@@ -298,7 +300,7 @@ function Result({ res, me, onHome, onAgain }: { res: BaristaResult; me: Layer[] 
     <Screen>
       <SceneBox kind="counter" dim={page === "detail" || page === "rankup" ? 0.3 : 0}><MeBehindCounter layers={me} /></SceneBox>
       {showCustomer && <CustomerFront sprite={res.customer.sprite} name={res.customer.name} />}
-      {!last && page !== "drink" && <div className="absolute right-3 top-3"><GameBtn variant="sub" className="!min-h-10 !px-4 !text-xs" onClick={() => { setPi(pages.length - 1); }}>SKIP ▶</GameBtn></div>}
+      {!last && page !== "drink" && <div className={`absolute ${RIGHT} top-3`}><GameBtn variant="sub" className="!min-h-10 !px-4 !text-xs" onClick={() => { setPi(pages.length - 1); }}>SKIP ▶</GameBtn></div>}
 
       {page === "drink" && <div className="absolute inset-0 flex flex-col items-center justify-center"><Bubble className="gacha-pop text-center">{res.customer.name} さんが、ゆっくり飲んでいます… <span className="inline-block animate-bounce" aria-hidden>☕</span></Bubble><p className="mt-2 rounded-full bg-white/80 px-3 py-1 text-xs font-bold">{res.drinkName}</p></div>}
 

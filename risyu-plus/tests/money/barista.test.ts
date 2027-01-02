@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { addDays, jstToday } from "@/lib/date";
-import { CATALOG, DEFAULT_BARISTA_CFG, EXT_FOR_BASE, artPath, artScore, computeTaste, gaugePrecision, rankOf, resample, salaryOf, unlockedAt, validateDrink, type Drink } from "@/lib/gacha/barista";
-import { CUSTOMERS, MOODS, answerOf, evaluate, questionsFor, targetOf } from "@/server/gacha/barista-content";
+import { CATALOG, DEFAULT_BARISTA_CFG, artPath, artScore, computeTaste, extFor, gaugePrecision, rankOf, resample, salaryOf, unlockedAt, validateDrink, type Drink } from "@/lib/gacha/barista";
+import { CUSTOMERS, MOODS, answerOf, evaluate, hintOf, questionsFor, targetOf } from "@/server/gacha/barista-content";
 import { bootstrap, type Harness } from "./harness";
 
 let h: Harness;
@@ -40,7 +40,7 @@ describe("バリスタ：ルール（共通ロジック）", () => {
     const all = Object.values(CATALOG).flat();
     expect(all.filter((x) => x.rank === 1).length).toBeGreaterThan(8);
     expect(unlockedAt(3).map((x) => x.item.id)).toContain("rosetta");
-    for (const exts of Object.values(EXT_FOR_BASE)) expect(exts.length).toBeGreaterThan(0);
+    for (const b of ["espresso", "drip", "cold"]) expect(extFor(b).length).toBeGreaterThan(0);
   });
   it("ラテアート：お手本どおりなら高得点、でたらめは低得点", () => {
     for (const k of ["heart", "rosetta", "tulip", "swan"]) {
@@ -51,19 +51,19 @@ describe("バリスタ：ルール（共通ロジック）", () => {
     }
     expect(gaugePrecision(50)).toBe(100); expect(gaugePrecision(58)).toBe(100); expect(gaugePrecision(0)).toBeLessThan(0 + 10);
   });
-  it("お客さん20〜30人。質問は固定＋個別。味の希望は気分で変わる。ドリンクと矛盾しない感想", () => {
-    expect(CUSTOMERS.length).toBeGreaterThanOrEqual(20); expect(CUSTOMERS.length).toBeLessThanOrEqual(30);
+  it("お客さん20〜40人。質問は固定＋個別。味の希望は気分で変わる。ドリンクと矛盾しない感想", () => {
+    expect(CUSTOMERS.length).toBeGreaterThanOrEqual(20); expect(CUSTOMERS.length).toBeLessThanOrEqual(40);
     expect(new Set(CUSTOMERS.map((c) => c.id)).size).toBe(CUSTOMERS.length);
     const c = CUSTOMERS[0];
     expect(questionsFor(c).length).toBe(7);
-    for (const m of MOODS) for (const q of questionsFor(c)) expect(answerOf(c, m, q.id)).toBeTruthy();
+    for (const m of MOODS) for (const q of questionsFor(c)) expect(answerOf(c, m, q.id, "seed1")).toBeTruthy();
     const hot = MOODS.find((m) => m.id === "hot")!, tired = MOODS.find((m) => m.id === "tired")!;
     expect(targetOf(c, hot).temp).toBeLessThanOrEqual(25);
     expect(targetOf(c, tired).sweet).toBeGreaterThan(c.base.sweet);
     // ぴったりの味に近づけた場合は高評価、まるで違えば低評価
     const t = targetOf(c, tired);
-    const good = evaluate(c, tired, { ...D, sugar: 1, temp: 80 }, { grind: 100, art: 0 });
-    const bad = evaluate(c, tired, { ...D, base: "espresso", ext: "machine", bean: "mandheling", grind: "xfine", extractPos: 100, temp: 100 }, { grind: 0, art: 0 });
+    const good = evaluate(c, tired, { ...D, sugar: 1, temp: 80 }, { grind: 100, art: 0 }, CATALOG, "s1");
+    const bad = evaluate(c, tired, { ...D, base: "espresso", ext: "machine", bean: "mandheling", grind: "xfine", extractPos: 100, temp: 100 }, { grind: 0, art: 0 }, CATALOG, "s1");
     expect(good.satisfaction).toBeGreaterThan(bad.satisfaction);
     expect(["S", "A", "B", "C", "D"]).toContain(good.grade);
     expect(good.comment.join("")).toContain("コロンビア");
@@ -72,7 +72,7 @@ describe("バリスタ：ルール（共通ロジック）", () => {
   });
   it("Sランクは簡単には取れない（ふつうのドリンクではSにならない）", () => {
     let s = 0, n = 0;
-    for (const c of CUSTOMERS) for (const m of MOODS) { n++; if (evaluate(c, m, D, { grind: 100, art: 0 }).grade === "S") s++; }
+    for (const c of CUSTOMERS) for (const m of MOODS) { n++; if (evaluate(c, m, D, { grind: 100, art: 0 }, CATALOG, "s2").grade === "S") s++; }
     expect(s / n).toBeLessThan(0.02);
   });
 });
@@ -162,5 +162,85 @@ describe("バリスタ：API", () => {
     const st = (await h.call(h.partner, "GET", "/api/gacha/barista")).body;
     expect(st).toMatchObject({ maxPlays: 4, winBonus: 7 });
     await h.call(h.me, "PUT", "/api/gacha/admin/barista", cfg);
+  });
+});
+
+describe("バリスタ：性格・口ぐせ・お客様と材料の管理", () => {
+  it("お客さんは34人以上、絵は0〜19、性格つき。同じ接客なら答えは同じ、聞いた答えは味の範囲（ヒント）と一致する", () => {
+    expect(CUSTOMERS.length).toBeGreaterThanOrEqual(34);
+    expect(new Set(CUSTOMERS.map((c) => c.id)).size).toBe(CUSTOMERS.length);
+    for (const c of CUSTOMERS) { expect(c.sprite).toBeGreaterThanOrEqual(0); expect(c.sprite).toBeLessThan(20); expect(c.persona).toBeTruthy(); }
+    const c = CUSTOMERS[0], m = MOODS[0];
+    expect(answerOf(c, m, "sweet", "s1")).toBe(answerOf(c, m, "sweet", "s1"));
+    const hint = hintOf(c, m, "sweet");
+    expect(hint).not.toBeNull();
+    const t = targetOf(c, m);
+    expect(t.sweet).toBeGreaterThanOrEqual(hint!.lo); expect(t.sweet).toBeLessThanOrEqual(hint!.hi);
+    expect(hintOf(c, m, "personal")).toBeNull();
+  });
+  it("口ぐせ（語尾）がつく人と、性格でしゃべり方が変わる", () => {
+    const tail = CUSTOMERS.find((c) => c.tail);
+    expect(tail).toBeTruthy();
+    const said = MOODS.flatMap((m) => ["sweet", "bitter", "temp", "milk", "aroma"].map((q) => answerOf(tail!, m, q, "x") ?? "")).join("");
+    expect(said).toContain(tail!.tail);
+    const kinds = new Set(CUSTOMERS.map((c) => c.persona));
+    expect(kinds.size).toBeGreaterThanOrEqual(8);
+  });
+  it("管理者だけが、お客様を追加・編集・おやすみ・削除できる。最低1人は来店させる", async () => {
+    expect((await h.call(h.partner, "GET", "/api/gacha/admin/barista/customers")).status).toBe(403);
+    const list = (await h.call(h.me, "GET", "/api/gacha/admin/barista/customers")).body.customers;
+    expect(list.length).toBe(CUSTOMERS.length);
+    const body = { op: "save", enabled: true, customer: { sprite: 19, name: "テスト", emoji: "🦔", persona: "aneki", tail: "だぜ", hello: "やあ", q: "好きな色は？", a: "あか", bye: ["よかった", "うーん"], base: { sweet: 50, bitter: 50, acid: 50, body: 50, aroma: 50, milk: 50, temp: 50 } } };
+    expect((await h.call(h.partner, "PUT", "/api/gacha/admin/barista/customers", body)).status).toBe(403);
+    expect((await h.call(h.me, "PUT", "/api/gacha/admin/barista/customers", { ...body, customer: { ...body.customer, sprite: 20 } })).status).toBe(400);
+    const r = await h.call(h.me, "PUT", "/api/gacha/admin/barista/customers", body);
+    expect(r.status).toBe(200);
+    const added = r.body.customers.find((c: { name: string }) => c.name === "テスト");
+    expect(added).toMatchObject({ custom: true, enabled: true, persona: "aneki" });
+    const e1 = await h.call(h.me, "PUT", "/api/gacha/admin/barista/customers", { op: "save", enabled: false, customer: { ...body.customer, id: added.id } });
+    expect(e1.body.customers.find((c: { id: string }) => c.id === added.id).enabled).toBe(false);
+    expect((await h.call(h.me, "PUT", "/api/gacha/admin/barista/customers", { op: "remove", id: added.id })).body.customers.some((c: { id: string }) => c.id === added.id)).toBe(false);
+    // 全員おやすみにはできない
+    const all = (await h.call(h.me, "GET", "/api/gacha/admin/barista/customers")).body.customers as { id: string }[];
+    let lastStatus = 200;
+    for (const c of all) {
+      const full = all.find((x) => x.id === c.id) as unknown as Record<string, unknown>;
+      const { enabled: _e, custom: _c, edited: _d, ...cu } = full; void _e; void _c; void _d;
+      const rr = await h.call(h.me, "PUT", "/api/gacha/admin/barista/customers", { op: "save", enabled: false, customer: cu });
+      lastStatus = rr.status; if (rr.status !== 200) break;
+    }
+    expect(lastStatus).not.toBe(200);
+    for (const c of all) { const full = (await h.call(h.me, "GET", "/api/gacha/admin/barista/customers")).body.customers.find((x: { id: string }) => x.id === c.id); const { enabled: _e, custom: _c, edited: _d, ...cu } = full; void _e; void _c; void _d; await h.call(h.me, "PUT", "/api/gacha/admin/barista/customers", { op: "save", enabled: true, customer: cu }); }
+  });
+  it("材料：管理者だけが追加・編集。ゲームに必要な材料はかくせず、かくした材料は使えない。抽出方法はベースが必須", async () => {
+    expect((await h.call(h.partner, "GET", "/api/gacha/admin/barista/items")).status).toBe(403);
+    const mk = (cat: string, extra: object = {}) => ({ op: "save", cat, enabled: true, item: { name: "ためし", emoji: "🧪", rank: 1, note: "テスト", d: { sweet: 10 }, ...extra } });
+    expect((await h.call(h.partner, "PUT", "/api/gacha/admin/barista/items", mk("bean"))).status).toBe(403);
+    expect((await h.call(h.me, "PUT", "/api/gacha/admin/barista/items", mk("ext"))).status).toBe(400);
+    expect((await h.call(h.me, "PUT", "/api/gacha/admin/barista/items", mk("base"))).status).toBe(400);
+    const r = await h.call(h.me, "PUT", "/api/gacha/admin/barista/items", mk("bean"));
+    expect(r.status).toBe(200);
+    const added = r.body.items.find((x: { custom: boolean; cat: string }) => x.custom && x.cat === "bean");
+    const st = (await h.call(h.partner, "GET", "/api/gacha/barista")).body;
+    expect(st.catalog.bean.some((x: { id: string }) => x.id === added.item.id)).toBe(true);
+    expect(validateDrink({ ...D, bean: added.item.id }, 1, st.catalog)).toBeNull();
+    const hide = await h.call(h.me, "PUT", "/api/gacha/admin/barista/items", { op: "save", cat: "bean", enabled: false, item: { ...added.item } });
+    expect(hide.status).toBe(200);
+    const st2 = (await h.call(h.partner, "GET", "/api/gacha/barista")).body;
+    expect(validateDrink({ ...D, bean: added.item.id }, 1, st2.catalog)).not.toBeNull();
+    const prot = (await h.call(h.me, "GET", "/api/gacha/admin/barista/items")).body.items.find((x: { cat: string; item: { id: string } }) => x.cat === "bean" && x.item.id === "colombia");
+    expect(prot.locked).toBe(true);
+    const tryHide = await h.call(h.me, "PUT", "/api/gacha/admin/barista/items", { op: "save", cat: "bean", enabled: false, item: prot.item });
+    const st3 = (await h.call(h.partner, "GET", "/api/gacha/barista")).body;
+    expect(st3.catalog.bean.some((x: { id: string }) => x.id === "colombia")).toBe(true);
+    void tryHide;
+    expect((await h.call(h.me, "PUT", "/api/gacha/admin/barista/items", { op: "remove", cat: "bean", id: added.item.id })).status).toBe(200);
+  });
+  it("お客さんの好みメモは、本人の来店記録だけから作られる", async () => {
+    const r = await h.call(h.partner, "GET", `/api/gacha/barista/customer?id=${CUSTOMERS[0].id}`);
+    expect(r.status).toBe(200);
+    expect(r.body.customer.name).toBe(CUSTOMERS[0].name);
+    expect(typeof r.body.visits).toBe("number");
+    expect((await h.call(h.partner, "GET", "/api/gacha/barista/customer?id=!!")).status).toBe(400);
   });
 });

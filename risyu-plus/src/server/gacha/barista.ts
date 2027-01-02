@@ -4,11 +4,13 @@ import { query, withTx, type Tx } from "../db";
 import { ApiError } from "../errors";
 import { grant, lockWallet } from "./service";
 import {
-  DEFAULT_BARISTA_CFG, GRADES, MAX_RANK, RANK_NAMES, findItem, rankOf, validateDrink, unlockedAt,
-  type BaristaCfg, type Drink, type Ops,
+  DEFAULT_BARISTA_CFG, GRADES, MAX_RANK, RANK_NAMES, findItem, gradeOf, rankOf, validateDrink, unlockedAt,
+  type BaristaCfg, type Drink, type Grade, type Ops,
 } from "../../lib/gacha/barista";
-import type { BaristaResult, BaristaState, DayResult, PublicPlay } from "../../lib/gacha/barista-types";
-import { CUSTOMERS, MOODS, answerOf, evaluate, findCustomer, findMood, leadOf, questionsFor } from "./barista-content";
+import type { BaristaResult, BaristaState, CustomerNotes, DayResult, Hint, PublicPlay } from "../../lib/gacha/barista-types";
+import { MOODS, answerOf, evaluate, findMood, hintOf, introOf, questionsFor, type Customer } from "./barista-content";
+import { PERSONAS } from "../../lib/gacha/barista-persona";
+import { activeCustomers, customerById, getCatalog } from "./barista-data";
 
 // バリスタEveryday：1プレイ＝お客さん1人。1日 maxPlays 回まで。
 // ・お客さんの好み（ひみつ）はサーバーだけが持つ。質問への答えも、サーバーが返す
@@ -47,16 +49,40 @@ export async function putConfig(c: BaristaCfg): Promise<BaristaCfg> {
 
 const totalExp = async (q: Pick<Tx, "query">, userId: string) => (await q.query<{ e: number }>(`select coalesce(sum(exp),0)::int as e from public.barista_plays where user_id=$1 and finished_at is not null`, [userId]))[0].e;
 
-export type { BaristaResult, BaristaState, DayResult, PublicPlay };
+export type { BaristaResult, BaristaState, CustomerNotes, DayResult, PublicPlay };
 type PlayRow = { id: string; customer: string; mood: string; rank_at_start: number; asked: string[] };
-function publicOf(p: PlayRow): PublicPlay {
-  const c = findCustomer(p.customer)!, m = findMood(p.mood)!;
+async function publicOf(p: PlayRow, q: Pick<Tx, "query"> = { query }): Promise<PublicPlay> {
+  const c = (await customerById(p.customer, q))!, m = findMood(p.mood)!;
   const qs = questionsFor(c);
   return {
-    playId: p.id, customer: { id: c.id, name: c.name, emoji: c.emoji, sprite: c.sprite }, intro: [c.hello, leadOf(c, m.vague)], rank: p.rank_at_start,
-    questions: qs.map((q) => ({ id: q.id, text: q.text })),
-    asked: p.asked.map((id) => ({ id, q: qs.find((q) => q.id === id)!.text, a: leadOf(c, answerOf(c, m, id)!) })),
+    playId: p.id, customer: { id: c.id, name: c.name, emoji: c.emoji, sprite: c.sprite }, intro: introOf(c, m, p.id), rank: p.rank_at_start,
+    questions: qs.map((x) => ({ id: x.id, text: x.text })),
+    asked: p.asked.map((id) => ({ id, q: qs.find((x) => x.id === id)!.text, a: answerOf(c, m, id, p.id)!, hint: hintOf(c, m, id) })),
   };
+}
+const personaLabel = (c: Customer) => PERSONAS.find((x) => x.id === c.persona)?.label ?? "";
+
+/** お客さんの「いままでに分かった好み」：これまでに聞いた答えを、日ごとにまとめる */
+export async function customerNotes(userId: string, customerId: string): Promise<CustomerNotes> {
+  const c = await customerById(customerId);
+  if (!c) throw new ApiError("not_found", "お客さんが見つかりません");
+  const rows = await query<{ id: string; day: string; mood: string; asked: string[]; grade: string | null; satisfaction: number | null; finished: boolean }>(
+    `select id, to_char(day,'YYYY-MM-DD') as day, mood, asked, grade, satisfaction, (finished_at is not null) as finished from public.barista_plays where user_id=$1 and customer=$2 order by started_at desc limit 30`, [userId, customerId]);
+  const qs = questionsFor(c);
+  const habits: CustomerNotes["habits"] = []; const days: CustomerNotes["days"] = [];
+  for (const r of rows) {
+    const m = findMood(r.mood); if (!m) continue;
+    const lines: { q: string; a: string }[] = [];
+    for (const id of r.asked) {
+      const q = qs.find((x) => x.id === id); if (!q) continue;
+      const a = answerOf(c, m, id, r.id)!;
+      if (id === "personal") { if (!habits.some((h) => h.q === q.text)) habits.push({ q: q.text, a }); } else lines.push({ q: q.text, a });
+    }
+    if (lines.length) days.push({ day: r.day, mood: m.label, grade: (r.grade as Grade | null), lines });
+  }
+  const done = rows.filter((r) => r.finished);
+  const best = done.reduce<number | null>((b, r) => (r.satisfaction !== null && (b === null || r.satisfaction > b) ? r.satisfaction : b), null);
+  return { customer: { id: c.id, name: c.name, emoji: c.emoji, sprite: c.sprite, persona: personaLabel(c), tail: c.tail }, visits: done.length, bestSatisfaction: best, bestGrade: best === null ? null : gradeOf(best), habits, days };
 }
 
 const outcomeOf = (me: number | null, pa: number | null): DayResult["outcome"] => me === null || pa === null ? "none" : me > pa ? "win" : me < pa ? "lose" : "tie";
@@ -89,6 +115,8 @@ export async function getState(userId: string, now = new Date()): Promise<Barist
   const hi = async (uid: string | undefined) => (uid ? (await query<{ b: number | null }>(`select max(satisfaction)::int as b from public.barista_plays where user_id=$1 and finished_at is not null`, [uid]))[0].b : null);
   const open = (await query<PlayRow>(`select id, customer, mood, rank_at_start, asked from public.barista_plays where user_id=$1 and day=$2 and finished_at is null order by started_at desc limit 1`, [userId, today]))[0];
   const visits = (await query<{ n: number }>(`select count(*)::int as n from public.barista_plays where user_id=$1 and finished_at is not null`, [userId]))[0].n;
+  const gradeCounts = { S: 0, A: 0, B: 0, C: 0, D: 0 } as Record<Grade, number>;
+  for (const r of await query<{ grade: Grade; n: number }>(`select grade, count(*)::int as n from public.barista_plays where user_id=$1 and finished_at is not null and grade is not null group by grade`, [userId])) gradeCounts[r.grade] = r.n;
   const results: DayResult[] = []; const wins = { me: 0, partner: 0 };
   if (other) for (let d = addDays(today, -1); d >= from; d = addDays(d, -1)) {
     const me = b.get(`${d}|${userId}`) ?? null, pa = b.get(`${d}|${other.id}`) ?? null, o = outcomeOf(me, pa);
@@ -101,7 +129,7 @@ export async function getState(userId: string, now = new Date()): Promise<Barist
     best: b.get(`${today}|${userId}`) ?? null, high: await hi(userId), partnerHigh: await hi(other?.id), visits,
     partner: other ? { nickname: other.nickname, best: b.get(`${today}|${other.id}`) ?? null, played: (await query<{ n: number }>(`select count(*)::int as n from public.barista_plays where user_id=$1 and day=$2 and finished_at is not null`, [other.id, today]))[0].n } : null,
     results, wins, settled, winBonus: cfg.winBonus,
-    play: open ? publicOf(open) : null, salary: { base: cfg.baseSalary[rank - 1], bonus: cfg.bonus },
+    play: open ? await publicOf(open) : null, salary: { base: cfg.baseSalary[rank - 1], bonus: cfg.bonus }, catalog: await getCatalog(), gradeCounts,
   };
 }
 
@@ -111,30 +139,31 @@ export async function startPlay(userId: string, now = new Date()): Promise<Publi
   return withTx(async (tx) => {
     await lockWallet(tx, userId);
     const open = (await tx.query<PlayRow>(`select id, customer, mood, rank_at_start, asked from public.barista_plays where user_id=$1 and day=$2 and finished_at is null order by started_at desc limit 1`, [userId, day]))[0];
-    if (open) return publicOf(open);
+    if (open) return publicOf(open, tx);
     const cfg = await getConfig(tx);
     const used = (await tx.query<{ n: number }>(`select count(*)::int as n from public.barista_plays where user_id=$1 and day=$2`, [userId, day]))[0].n;
     if (used >= cfg.maxPlays) throw new ApiError("conflict", `バリスタEverydayは、今日は${cfg.maxPlays}回までです。また明日！`);
     const rank = rankOf(await totalExp(tx, userId), cfg.expAt);
-    const c = CUSTOMERS[randomInt(CUSTOMERS.length)], m = MOODS[randomInt(MOODS.length)];
+    const pool = await activeCustomers(tx);
+    const c = pool[randomInt(pool.length)], m = MOODS[randomInt(MOODS.length)];
     const row = (await tx.query<PlayRow>(`insert into public.barista_plays (user_id, day, started_at, customer, mood, rank_at_start) values ($1,$2,$3,$4,$5,$6) returning id, customer, mood, rank_at_start, asked`, [userId, day, now, c.id, m.id, rank]))[0];
-    return publicOf(row);
+    return publicOf(row, tx);
   });
 }
 
-export async function ask(userId: string, playId: string, qid: string): Promise<{ id: string; q: string; a: string; left: number }> {
+export async function ask(userId: string, playId: string, qid: string): Promise<{ id: string; q: string; a: string; hint: Hint | null; left: number }> {
   return withTx(async (tx) => {
     await lockWallet(tx, userId);
     const p = (await tx.query<PlayRow & { finished_at: Date | null }>(`select id, customer, mood, rank_at_start, asked, finished_at from public.barista_plays where id=$1 and user_id=$2 for update`, [playId, userId]))[0];
     if (!p) throw new ApiError("not_found", "接客が見つかりません");
     if (p.finished_at) throw new ApiError("conflict", "この接客は、もう終わっています");
-    const c = findCustomer(p.customer)!, m = findMood(p.mood)!;
+    const c = (await customerById(p.customer, tx))!, m = findMood(p.mood)!;
     const q = questionsFor(c).find((x) => x.id === qid);
     if (!q) throw new ApiError("bad_request", "質問が正しくありません");
-    if (p.asked.includes(qid)) return { id: qid, q: q.text, a: leadOf(c, answerOf(c, m, qid)!), left: 3 - p.asked.length };   // もう聞いた質問は、回数をへらさない
+    if (p.asked.includes(qid)) return { id: qid, q: q.text, a: answerOf(c, m, qid, p.id)!, hint: hintOf(c, m, qid), left: 3 - p.asked.length };   // もう聞いた質問は、回数をへらさない
     if (p.asked.length >= 3) throw new ApiError("conflict", "質問は、1人のお客さんにつき3回までです");
     await tx.query(`update public.barista_plays set asked = array_append(asked, $2) where id=$1`, [playId, qid]);
-    return { id: qid, q: q.text, a: leadOf(c, answerOf(c, m, qid)!), left: 3 - p.asked.length - 1 };
+    return { id: qid, q: q.text, a: answerOf(c, m, qid, p.id)!, hint: hintOf(c, m, qid), left: 3 - p.asked.length - 1 };
   });
 }
 
@@ -144,11 +173,12 @@ export async function finishPlay(userId: string, playId: string, drink: Drink, o
     const p = (await tx.query<PlayRow & { day: string; finished_at: Date | null }>(`select id, customer, mood, rank_at_start, asked, finished_at, to_char(day,'YYYY-MM-DD') as day from public.barista_plays where id=$1 and user_id=$2 for update`, [playId, userId]))[0];
     if (!p) throw new ApiError("not_found", "接客が見つかりません");
     if (p.finished_at) throw new ApiError("conflict", "この接客は、もう終わっています");
-    const err = validateDrink(drink, p.rank_at_start);
+    const catalog = await getCatalog(tx);
+    const err = validateDrink(drink, p.rank_at_start, catalog);
     if (err) throw new ApiError("bad_request", err);
     const cfg = await getConfig(tx);
-    const c = findCustomer(p.customer)!, m = findMood(p.mood)!;
-    const ev = evaluate(c, m, drink, ops);
+    const c = (await customerById(p.customer, tx))!, m = findMood(p.mood)!;
+    const ev = evaluate(c, m, drink, ops, catalog, p.id);
     const expBefore = await totalExp(tx, userId);
     const prevRank = rankOf(expBefore, cfg.expAt), rankNow = rankOf(expBefore + ev.exp, cfg.expAt);
     const base = cfg.baseSalary[prevRank - 1], bonus = cfg.bonus[ev.grade], total = base + bonus;
@@ -158,8 +188,8 @@ export async function finishPlay(userId: string, playId: string, drink: Drink, o
     const best = (await tx.query<{ b: number }>(`select max(satisfaction)::int as b from public.barista_plays where user_id=$1 and day=$2`, [userId, p.day]))[0].b;
     const visits = (await tx.query<{ n: number }>(`select count(*)::int as n from public.barista_plays where user_id=$1 and customer=$2 and finished_at is not null`, [userId, p.customer]))[0].n;
     const unlocked: BaristaResult["unlocked"] = [];
-    for (let r = prevRank + 1; r <= rankNow; r++) for (const u of unlockedAt(r)) unlocked.push({ cat: u.cat, id: u.item.id, name: u.item.name, emoji: u.item.emoji });
-    const drinkName = `${drink.base === "cold" ? "アイス" : "ホット"}${drink.milk === "none" ? "ブラック" : "ラテ"}（${findItem("bean", drink.bean)!.name}・${findItem("ext", drink.ext)!.name}）`;
+    for (let r = prevRank + 1; r <= rankNow; r++) for (const u of unlockedAt(r, catalog)) unlocked.push({ cat: u.cat, id: u.item.id, name: u.item.name, emoji: u.item.emoji });
+    const drinkName = `${drink.base === "cold" ? "アイス" : "ホット"}${drink.milk === "none" ? "ブラック" : "ラテ"}（${findItem("bean", drink.bean, catalog)!.name}・${findItem("ext", drink.ext, catalog)!.name}）`;
     const { taste, target, scores, satisfaction, grade, exp, good, improve, comment, bye } = ev;
     return {
       customer: { name: c.name, emoji: c.emoji, sprite: c.sprite }, drinkName, eval: { taste, target, scores, satisfaction, grade, exp, good, improve, comment, bye },

@@ -8,20 +8,20 @@ import { MahjongAdmin } from "./mahjong-admin";
 
 /** ミニゲーム管理画面：ゲームごとに、チケットの量などを変えられる。新しいゲームが増えたら、ここにタブを足す */
 export function MiniGameAdmin() {
-  const [tab, setTab] = useState<"barista" | "mahjong" | "old">("barista");
+  const [tab, setTab] = useState<"mahjong" | "old">("mahjong");
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => setTab("barista")} className={`min-h-12 flex-1 rounded-full border-2 text-sm font-bold ${tab === "barista" ? "border-primary bg-accent-soft" : "border-border"}`}>☕ バリスタEveryday</button>
         <button type="button" onClick={() => setTab("mahjong")} className={`min-h-12 flex-1 rounded-full border-2 text-sm font-bold ${tab === "mahjong" ? "border-primary bg-accent-soft" : "border-border"}`}>🀄 ふたり麻雀</button>
         <button type="button" onClick={() => setTab("old")} className={`min-h-12 flex-1 rounded-full border-2 text-sm font-bold ${tab === "old" ? "border-primary bg-accent-soft" : "border-border"}`}>🎮 かりのゲーム3つ</button>
       </div>
-      {tab === "barista" ? <BaristaAdmin /> : tab === "mahjong" ? <MahjongAdmin /> : <GameTab />}
+      {tab === "mahjong" ? <MahjongAdmin /> : <GameTab />}
+      <p className="text-center text-xs text-muted">☕ バリスタEverydayの管理は、ゲームのスタート画面（⚙️ 管理）にあります。</p>
     </div>
   );
 }
 
-function BaristaAdmin() {
+export function BaristaAdmin() {
   const [f, setF] = useState<{ maxPlays: string; winBonus: string; expAt: string[]; baseSalary: string[]; bonus: Record<string, string> } | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);

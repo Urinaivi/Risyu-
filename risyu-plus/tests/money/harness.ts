@@ -158,6 +158,9 @@ export async function bootstrap(): Promise<Harness> {
     if (path === "/api/gacha/mahjong/join") return gacha.gachaMahjongJoinHandler;
     if (path === "/api/gacha/mahjong/act") return gacha.gachaMahjongActHandler;
     if (path === "/api/gacha/admin/mahjong") return method === "GET" ? gacha.gachaMahjongConfigGetHandler : gacha.gachaMahjongConfigPutHandler;
+    if (path === "/api/gacha/barista/customer") return gacha.gachaBaristaCustomerHandler;
+    if (path === "/api/gacha/admin/barista/customers") return method === "GET" ? gacha.gachaBaristaAdminCustomersGetHandler : gacha.gachaBaristaAdminCustomersPutHandler;
+    if (path === "/api/gacha/admin/barista/items") return method === "GET" ? gacha.gachaBaristaAdminItemsGetHandler : gacha.gachaBaristaAdminItemsPutHandler;
     if (path === "/api/gacha/barista") return gacha.gachaBaristaStateHandler;
     if (path === "/api/gacha/barista/start") return gacha.gachaBaristaStartHandler;
     if (path === "/api/gacha/barista/ask") return gacha.gachaBaristaAskHandler;

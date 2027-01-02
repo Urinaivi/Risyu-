@@ -2,19 +2,20 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { callApi } from "@/lib/api-client";
-import { CATALOG, CATEGORIES, CATEGORY_LABEL, MAX_RANK, RANK_NAMES, unlockedAt, type Category, type Item } from "@/lib/gacha/barista";
+import { CATALOG, CATEGORIES, CATEGORY_LABEL, MAX_RANK, RANK_NAMES, unlockedAt, type Catalog, type Category, type Item } from "@/lib/gacha/barista";
 import type { BaristaState } from "@/lib/gacha/barista-types";
 import { Badge, Panel, SceneBox, Screen } from "./barista-ui";
 
 /** 図鑑：カテゴリ別／ランク別。まだ解放していないものは、ロックされて見える */
 export function BaristaDex() {
   const [rank, setRank] = useState<number | null>(null);
+  const [catalog, setCatalog] = useState<Catalog>(CATALOG);
   const [mode, setMode] = useState<"cat" | "rank">("cat");
   const [cat, setCat] = useState<Category>("bean");
   const [r, setR] = useState(1);
   const [sel, setSel] = useState<{ item: Item; label: string } | null>(null);
-  useEffect(() => { void callApi<BaristaState>("GET", "/api/gacha/barista").then((x) => { if (x.ok) { setRank(x.data.rank); setR(x.data.rank); } }); }, []);
-  const entries: { item: Item; label: string }[] = mode === "cat" ? CATALOG[cat].map((item) => ({ item, label: CATEGORY_LABEL[cat] })) : unlockedAt(r).map(({ cat: c, item }) => ({ item, label: CATEGORY_LABEL[c] }));
+  useEffect(() => { void callApi<BaristaState>("GET", "/api/gacha/barista").then((x) => { if (x.ok) { setRank(x.data.rank); setR(x.data.rank); setCatalog(x.data.catalog); } }); }, []);
+  const entries: { item: Item; label: string }[] = mode === "cat" ? catalog[cat].map((item) => ({ item, label: CATEGORY_LABEL[cat] })) : unlockedAt(r, catalog).map(({ cat: c, item }) => ({ item, label: CATEGORY_LABEL[c] }));
   const tab = (on: boolean) => `min-h-10 rounded-full border-2 px-4 text-sm font-extrabold ${on ? "border-[#e9799f] bg-[#ffe3ec]" : "border-[#e8c9bb] bg-white/80"}`;
   const side = (on: boolean) => `min-h-10 w-full shrink-0 rounded-2xl border-2 px-2 text-left text-sm font-extrabold ${on ? "border-[#e9799f] bg-[#ffe3ec]" : "border-[#ecd5c9] bg-white/80"}`;
   return (

@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { findItem, type Drink, type Taste } from "@/lib/gacha/barista";
+import { findItem, type Catalog, type Drink, type Taste } from "@/lib/gacha/barista";
 
 // バリスタEveryday：ゲーム画面の部品（かわいいカフェ風）。画面いっぱい・横向き前提
 export const INK = "#6b4234";
@@ -81,11 +81,11 @@ export function Sprite({ n, name, className = "", style }: { n: number; name: st
 // ---- ドリンクの見た目（材料にあわせて変わる） ----
 const SYRUP_COL: Record<string, string> = { vanilla: "#f5e6b8", caramel: "#c98a3c", brownsugar: "#a8652e", hazelnut: "#b98a5a", kuromitsu: "#3b2a20", lavender: "#b8a2e0" };
 const mix = (a: number[], b: number[], t: number) => `rgb(${a.map((x, i) => Math.round(x + (b[i] - x) * t)).join(",")})`;
-export function DrinkCup({ d, taste, level, className = "" }: { d: Drink; taste: Taste; level: number; className?: string }) {
+export function DrinkCup({ d, taste, level, className = "", catalog }: { d: Drink; taste: Taste; level: number; className?: string; catalog?: Catalog }) {
   const cold = d.base === "cold", hasMilk = d.milk !== "none";
   const liquid = mix([74, 44, 30], [232, 200, 160], Math.min(0.9, (taste.milk / 100) * 1.05 + (hasMilk ? 0.2 : 0)));
   const topY = 118 - 88 * Math.min(1, Math.max(0.05, level));
-  const top = findItem("topping", d.topping), syrup = SYRUP_COL[d.syrup];
+  const top = findItem("topping", d.topping, catalog), syrup = SYRUP_COL[d.syrup];
   return (
     <svg viewBox="0 0 140 150" className={className} aria-label="いまのドリンク" role="img">
       <defs><clipPath id="cup"><path d="M30 28 H106 L98 124 Q97 132 88 132 H48 Q39 132 38 124 Z" /></clipPath></defs>

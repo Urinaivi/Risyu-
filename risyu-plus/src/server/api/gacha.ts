@@ -9,6 +9,9 @@ import * as g from "../gacha/service";
 import * as mg from "../gacha/minigame";
 import * as ba from "../gacha/barista";
 import * as mj from "../gacha/mahjong";
+import * as bd from "../gacha/barista-data";
+import { PERSONA_IDS } from "../../lib/gacha/barista-persona";
+import { CATEGORIES, TASTE_KEYS, type Category } from "../../lib/gacha/barista";
 
 const Count = z.object({
   themeId: z.string().min(1).max(40),
@@ -403,4 +406,63 @@ export const gachaMahjongConfigGetHandler = api(async (req) => {
 export const gachaMahjongConfigPutHandler = api(async (req) => {
   await requireSession(req, { write: true, admin: true });
   return json({ config: await mj.putConfig(await readJson(req, MjCfgBody, 8 * 1024)) });
+});
+
+// ---- バリスタEveryday：お客さんの好みメモ／お客さん・材料の編集（管理者） ----
+export const gachaBaristaCustomerHandler = api(async (req) => {
+  const s = await requireSession(req);
+  const id = new URL(req.url).searchParams.get("id") ?? "";
+  if (!/^[\w-]{1,30}$/.test(id)) throw new ApiError("bad_request", "お客さんの指定が正しくありません");
+  return json(await ba.customerNotes(s.user.id, id));
+});
+const Tn = z.number().int().min(0).max(100);
+const CustomerBody = z.object({
+  id: z.string().regex(/^[a-z0-9_]{2,20}$/).optional(),
+  name: z.string().trim().min(1).max(12), emoji: z.string().trim().min(1).max(8),
+  sprite: z.number().int().min(0).max(19), persona: z.enum(PERSONA_IDS as [string, ...string[]]), tail: z.string().trim().max(8),
+  hello: z.string().trim().min(1).max(60), q: z.string().trim().min(1).max(40), a: z.string().trim().min(1).max(100),
+  bye: z.tuple([z.string().trim().min(1).max(60), z.string().trim().min(1).max(60)]),
+  base: z.object({ sweet: Tn, bitter: Tn, acid: Tn, body: Tn, aroma: Tn, milk: Tn, temp: Tn }),
+});
+export const gachaBaristaAdminCustomersGetHandler = api(async (req) => {
+  await requireSession(req, { admin: true });
+  return json({ customers: await bd.allCustomers() });
+});
+export const gachaBaristaAdminCustomersPutHandler = api(async (req) => {
+  await requireSession(req, { write: true, admin: true });
+  const b = await readJson(req, z.union([
+    z.object({ op: z.literal("save"), enabled: z.boolean(), customer: CustomerBody }),
+    z.object({ op: z.literal("remove"), id: z.string().regex(/^[a-z0-9_]{2,20}$/) }),
+  ]), 8 * 1024);
+  if (b.op === "remove") await bd.removeCustomer(b.id);
+  else {
+    const id = b.customer.id ?? bd.newCustomerId();
+    await bd.saveCustomer({ ...b.customer, id, persona: b.customer.persona as never }, b.enabled);
+  }
+  return json({ customers: await bd.allCustomers() });
+});
+const TasteD = z.object(Object.fromEntries(TASTE_KEYS.map((k) => [k, z.number().int().min(-60).max(60).optional()])) as Record<(typeof TASTE_KEYS)[number], z.ZodOptional<z.ZodNumber>>);
+const ItemBody = z.object({
+  id: z.string().regex(/^[a-z0-9_]{2,20}$/).optional(), name: z.string().trim().min(1).max(20), emoji: z.string().trim().min(1).max(8),
+  rank: z.number().int().min(1).max(10), note: z.string().trim().max(50), d: TasteD, bases: z.array(z.enum(["espresso", "drip", "cold"])).max(3).optional(),
+});
+export const gachaBaristaAdminItemsGetHandler = api(async (req) => {
+  await requireSession(req, { admin: true });
+  return json({ items: await bd.allItems() });
+});
+export const gachaBaristaAdminItemsPutHandler = api(async (req) => {
+  await requireSession(req, { write: true, admin: true });
+  const cat = z.enum(CATEGORIES as [Category, ...Category[]]);
+  const b = await readJson(req, z.union([
+    z.object({ op: z.literal("save"), cat, enabled: z.boolean(), item: ItemBody }),
+    z.object({ op: z.literal("remove"), cat, id: z.string().regex(/^[a-z0-9_]{2,20}$/) }),
+  ]), 8 * 1024);
+  if (b.op === "remove") await bd.removeItem(b.cat, b.id);
+  else {
+    const id = b.item.id ?? bd.newItemId();
+    const { bases, d, ...rest } = b.item;
+    const clean = Object.fromEntries(Object.entries(d).filter(([, v]) => typeof v === "number" && v !== 0));
+    await bd.saveItem(b.cat, { ...rest, id, d: clean, ...(b.cat === "ext" ? { bases: bases ?? [] } : {}) }, b.enabled);
+  }
+  return json({ items: await bd.allItems() });
 });
