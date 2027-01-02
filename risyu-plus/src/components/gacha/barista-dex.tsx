@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { callApi } from "@/lib/api-client";
 import { CATALOG, CATEGORIES, CATEGORY_LABEL, MAX_RANK, RANK_NAMES, unlockedAt, type Catalog, type Category, type Item } from "@/lib/gacha/barista";
 import type { BaristaState } from "@/lib/gacha/barista-types";
-import { Badge, Panel, SceneBox, Screen } from "./barista-ui";
+import { Badge, ItemIcon, Panel, SceneBox, Screen } from "./barista-ui";
 
 /** 図鑑：カテゴリ別／ランク別。まだ解放していないものは、ロックされて見える */
 export function BaristaDex() {
@@ -43,7 +43,7 @@ export function BaristaDex() {
                     const open = item.rank <= rank, on = sel?.item.id === item.id && sel.label === label;
                     return (
                       <button key={label + item.id} type="button" onClick={() => setSel({ item, label })} className={`flex min-h-[4.6rem] flex-col items-center justify-center gap-0.5 rounded-2xl border-2 px-1 text-center ${on ? "border-[#e9799f] bg-[#ffe3ec]" : "border-[#ecd5c9] bg-white/80"} ${open ? "" : "opacity-55"}`}>
-                        <span className="text-2xl" aria-hidden>{open ? item.emoji : "🔒"}</span>
+                        <span className="text-2xl" aria-hidden>{open ? <ItemIcon emoji={item.emoji} /> : "🔒"}</span>
                         <span className="text-[11px] font-extrabold leading-tight">{open ? item.name : "？？？"}</span>
                       </button>
                     );
@@ -52,7 +52,7 @@ export function BaristaDex() {
               )}
             </div>
             <p className="mt-1 shrink-0 rounded-xl bg-white/70 px-2 py-1.5 text-xs font-bold">
-              {sel ? (sel.item.rank <= rank ? `${sel.item.emoji} ${sel.item.name}（${sel.label}）：${sel.item.note}` : `🔒 ランク${sel.item.rank}（${RANK_NAMES[sel.item.rank - 1]}）で解放されます`) : "気になるものをタッチすると、くわしく見られます"}
+              {sel ? (sel.item.rank <= rank ? <><ItemIcon emoji={sel.item.emoji} /> {sel.item.name}（{sel.label}）：{sel.item.note}</> : `🔒 ランク${sel.item.rank}（${RANK_NAMES[sel.item.rank - 1]}）で解放されます`) : "気になるものをタッチすると、くわしく見られます"}
             </p>
           </Panel>
         </div>

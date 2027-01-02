@@ -265,3 +265,48 @@ describe("赤丸（バッジ）", () => {
     expect(r.status).toBe(200); expect(typeof r.body.total).toBe("number");
   });
 });
+
+describe("テストプレイ・お客様図鑑・少しずつ注ぐ操作", () => {
+  it("テストプレイは、回数・経験値・チケット・記録に数えない。途中から続けられる", async () => {
+    const u = h.partner;
+    const before = (await h.call(u, "GET", "/api/gacha/barista")).body;
+    const w0 = await wallet(u.id);
+    const s = await h.call(u, "POST", "/api/gacha/barista/start", { test: true });
+    expect(s.status).toBe(201);
+    const again = await h.call(u, "POST", "/api/gacha/barista/start", { test: true });
+    expect(again.body.playId).toBe(s.body.playId);                                   // 続きから
+    expect(s.body.rank).toBe(10);                                                    // 動作確認用：材料は全部使える
+    const mid = (await h.call(u, "GET", "/api/gacha/barista")).body;
+    expect(mid.left).toBe(before.left); expect(mid.used).toBe(before.used);
+    expect(mid.play?.playId).toBe(before.play?.playId);                              // 本番の途中プレイには、まざらない
+    expect(mid.testPlay.playId).toBe(s.body.playId);
+    const f = await h.call(u, "POST", "/api/gacha/barista/finish", { playId: s.body.playId, drink: D, ops: { grind: 100, art: 0, pour: 100 } });
+    expect(f.status).toBe(200);
+    expect(f.body.test).toBe(true); expect(f.body.eval.exp).toBe(0); expect(f.body.tickets.total).toBe(0);
+    const after = (await h.call(u, "GET", "/api/gacha/barista")).body;
+    expect(after.left).toBe(before.left); expect(after.exp).toBe(before.exp); expect(after.visits).toBe(before.visits);
+    expect(after.high).toBe(before.high); expect(after.best).toBe(before.best); expect(after.testPlay).toBeNull();
+    expect(await wallet(u.id)).toBe(w0);
+    const r2 = await h.call(u, "POST", "/api/gacha/barista/finish", { playId: s.body.playId, drink: D, ops: { grind: 1, art: 0 } });
+    expect(r2.status).toBe(409);                                                     // 二重には終えられない
+  });
+  it("お客様図鑑：会っていないお客さんは、名前をかくす。テストでは会ったことにならない", async () => {
+    const r = await h.call(h.me, "GET", "/api/gacha/barista/customers");
+    expect(r.status).toBe(200);
+    expect(r.body.length).toBeGreaterThanOrEqual(30);
+    for (const c of r.body) if (!c.met) { expect(c.name).toBe("？？？"); expect(c.persona).toBe(""); expect(c.visits).toBe(0); }
+    const t = await h.call(h.me, "POST", "/api/gacha/barista/start", { test: true });
+    const pick = (b: { id: string; visits: number }[]) => b.find((c) => c.id === t.body.customer.id)!.visits;
+    const v0 = pick(r.body);
+    await h.call(h.me, "POST", "/api/gacha/barista/finish", { playId: t.body.playId, drink: D, ops: { grind: 50, art: 0 } });
+    expect(pick((await h.call(h.me, "GET", "/api/gacha/barista/customers")).body)).toBe(v0);
+  });
+  it("抽出の操作点：少しずつ注げた割合（ops.pour）が、そのまま操作点になる。ないときは従来どおり", () => {
+    const c = CUSTOMERS[0], m = MOODS[0];
+    const a = evaluate(c, m, D, { grind: 80, art: 0, pour: 100 }, CATALOG, "x"), b = evaluate(c, m, D, { grind: 80, art: 0, pour: 0 }, CATALOG, "x");
+    expect(a.scores.operation).toBe(90); expect(b.scores.operation).toBe(40);
+    expect(evaluate(c, m, D, { grind: 80, art: 0 }, CATALOG, "x").scores.operation).toBe(90);
+    const mk = evaluate(c, m, { ...D, milk: "whole", milkPos: 0 }, { grind: 80, art: 0, pour: 100 }, CATALOG, "x");
+    expect(mk.scores.operation).toBe(90);                                            // ミルクの量は、操作点に入らない
+  });
+});

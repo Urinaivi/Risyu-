@@ -95,7 +95,7 @@ export type Drink = {
   milkPos: number;      // ミルクを注ぐ量ゲージ（0〜100。50が、ちょうどいい。ミルクなしのときは無視）
   temp: number;         // 温度（0〜100）
 };
-export type Ops = { grind: number; art: number };   // 挽くスワイプの出来（0〜100）／ラテアートのなぞり精度（0〜100）
+export type Ops = { grind: number; art: number; pour?: number };   // ミルを回す出来／ラテアートのなぞり精度／お湯を少しずつ注ぐ出来（緑の中にいた時間の割合）。すべて0〜100
 
 const clamp = (v: number, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, v));
 export function computeTaste(d: Drink, catalog: Catalog = CATALOG): Taste {
@@ -131,6 +131,11 @@ export const SWEET_SPOT = { center: 50, half: 8 } as const;
 
 // ---- ラテアート：なぞる線 ----
 export type Pt = [number, number];
+/** トッピングのお絵描き（見た目だけ。味や点数には関係しない）。座標は、カップの水面を 0〜1 にした位置 */
+export type Paint = { choco: Pt[][]; cin: Pt[]; mallow: Pt[] };
+export const EMPTY_PAINT: Paint = { choco: [], cin: [], mallow: [] };
+/** 冷たさ（温度）から、氷の数（0〜3）。アイスだけ。冷たいほど、氷が多い */
+export const iceCount = (temp: number) => Math.min(3, Math.max(0, Math.round((TEMP_RANGE.cold[1] - temp) / 15)));
 export function resample(pts: Pt[], n: number): Pt[] {
   const seg: number[] = [0];
   for (let i = 1; i < pts.length; i++) seg.push(seg[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));

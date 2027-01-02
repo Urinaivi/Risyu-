@@ -1637,4 +1637,9 @@ insert into app_internal.migrations (version, name, checksum) values ('202612300
 alter table public.gacha_items add column acquired_at timestamptz not null default now();
 insert into app_internal.migrations (version, name, checksum) values ('20270102000100', '20270102000100_item_acquired_at.sql', 'cbd564b7ea715661b70865be448ea40c64245520e7150d927aa0085f066a9c98');
 
+-- ===== 20270102000200_barista_test_play.sql =====
+-- バリスタEveryday：テストプレイ（回数・経験値・チケット・記録に数えない）
+alter table public.barista_plays add column is_test boolean not null default false;
+insert into app_internal.migrations (version, name, checksum) values ('20270102000200', '20270102000200_barista_test_play.sql', '53ab352809b704f1f7b2dfcb6f421f61ce3031934eb0c73ca332c6a90f89b64a');
+
 commit;

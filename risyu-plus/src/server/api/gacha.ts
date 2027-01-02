@@ -339,8 +339,8 @@ export const gachaBaristaStateHandler = api(async (req) => {
 });
 export const gachaBaristaStartHandler = api(async (req) => {
   const s = await requireSession(req, { write: true });
-  await readJson(req, z.object({}));
-  return json(await ba.startPlay(s.user.id), 201);
+  const b = await readJson(req, z.object({ test: z.boolean().optional() }));
+  return json(await ba.startPlay(s.user.id, new Date(), b.test === true), 201);
 });
 export const gachaBaristaAskHandler = api(async (req) => {
   const s = await requireSession(req, { write: true });
@@ -354,7 +354,7 @@ export const gachaBaristaFinishHandler = api(async (req) => {
   const b = await readJson(req, z.object({
     playId: z.string().uuid({ error: "接客の指定が正しくありません" }),
     drink: z.object({ base: id, bean: id, grind: id, ext: id, milk: id, syrup: id, topping: id, art: id, sugar: z.union([z.literal(0), z.literal(1), z.literal(2)]), extractPos: Pct, milkPos: Pct, temp: Pct }),
-    ops: z.object({ grind: Pct, art: Pct }),
+    ops: z.object({ grind: Pct, art: Pct, pour: Pct.optional() }),
   }), 4 * 1024);
   return json(await ba.finishPlay(s.user.id, b.playId, b.drink, b.ops));
 });
@@ -415,6 +415,10 @@ export const gachaBaristaCustomerHandler = api(async (req) => {
   const id = new URL(req.url).searchParams.get("id") ?? "";
   if (!/^[\w-]{1,30}$/.test(id)) throw new ApiError("bad_request", "お客さんの指定が正しくありません");
   return json(await ba.customerNotes(s.user.id, id));
+});
+export const gachaBaristaCustomerDexHandler = api(async (req) => {
+  const s = await requireSession(req);
+  return json(await ba.customerDex(s.user.id));
 });
 const Tn = z.number().int().min(0).max(100);
 const CustomerBody = z.object({

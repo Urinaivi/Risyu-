@@ -191,8 +191,7 @@ export function evaluate(c: Customer, m: Mood, d: Drink, ops: Ops, catalog: Cata
   if (d.syrup !== "none" && d.sugar > 0 && d.topping !== "none") add(8, "甘いものを重ねすぎて、くどくなりました");
   const balance = Math.max(0, 100 - pen);
   // 操作
-  const parts = [Math.min(100, Math.max(0, ops.grind)), gaugePrecision(d.extractPos)];
-  if (d.milk !== "none") parts.push(gaugePrecision(d.milkPos));
+  const parts = [Math.min(100, Math.max(0, ops.grind)), typeof ops.pour === "number" ? Math.min(100, Math.max(0, ops.pour)) : gaugePrecision(d.extractPos)];   // ミルクは量を選ぶだけなので、操作の点には入れない
   const operation = Math.round(parts.reduce((a, b) => a + b, 0) / parts.length);
   const artKind = d.art;
   const art = artKind === "none" ? 70 : Math.min(100, Math.round(Math.min(100, Math.max(0, ops.art)) * 0.9 + ({ heart: 4, rosetta: 8, tulip: 11, swan: 15 } as Record<string, number>)[artKind]));

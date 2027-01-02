@@ -1,7 +1,7 @@
 "use client";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { ReactNode } from "react";
-import { findItem, type Catalog, type Drink, type Taste } from "@/lib/gacha/barista";
+import { findItem, iceCount, type Catalog, type Drink, type Paint, type Taste } from "@/lib/gacha/barista";
 
 // バリスタEveryday：ゲーム画面の部品（かわいいカフェ風）。画面いっぱい・横向き前提
 export const INK = "#6b4234";
@@ -81,20 +81,51 @@ export function Sprite({ n, name, className = "", style }: { n: number; name: st
 // ---- ドリンクの見た目（りなさんのドット絵＋中身はコードで描く） ----
 const SYRUP_COL: Record<string, string> = { vanilla: "#f5e6b8", caramel: "#c98a3c", brownsugar: "#a8652e", hazelnut: "#b98a5a", kuromitsu: "#3b2a20", lavender: "#b8a2e0" };
 const mix = (a: number[], b: number[], t: number) => `rgb(${a.map((x, i) => Math.round(x + (b[i] - x) * t)).join(",")})`;
-const ICE_POS = [{ l: 20, b: 0.0, i: 0, w: 30 }, { l: 46, b: 0.0, i: 3, w: 33 }, { l: 62, b: 0.0, i: 1, w: 28 }];
-/** level：0〜1（中身の量）。アイスはガラス、ホットはカップ。絵は /public/barista/dr-*.png（りなさん作） */
-export function DrinkCup({ d, taste, level, className = "", catalog }: { d: Drink; taste: Taste; level: number; className?: string; catalog?: Catalog }) {
-  void catalog;
+const ICE_POS = [{ l: 20, i: 0, w: 30 }, { l: 46, i: 3, w: 33 }, { l: 33, i: 1, w: 28 }];
+/** 水面の色（ミルクが多いほど、うすい茶色） */
+export const surfaceColor = (d: Drink, taste: Taste) => mix([74, 44, 30], [214, 168, 120], Math.min(0.95, (taste.milk / 100) * 1.05 + (d.milk !== "none" ? 0.15 : 0)));
+const PAINTABLE = new Set(["choco", "cinnamon", "marshmallow"]);
+
+/** アイテムの絵：ホイップだけは、りなさんの絵（画像）。ほかは絵文字 */
+export function ItemIcon({ emoji, className = "" }: { emoji: string; className?: string }) {
+  if (emoji === "🍥" || emoji.startsWith("/")) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={emoji.startsWith("/") ? emoji : "/barista/dr-whip.png"} alt="" draggable={false} className={`inline-block h-[1.15em] w-auto select-none align-[-0.2em] ${className}`} style={{ imageRendering: "pixelated" }} />;
+  }
+  return <>{emoji}</>;
+}
+
+/** トッピングのお絵描き（チョコ・シナモン・マシュマロ）を、真上から見た円の中に描く */
+export function PaintSvg({ paint, topping, className = "", style }: { paint: Paint; topping: string; className?: string; style?: React.CSSProperties }) {
+  const id = useId().replace(/:/g, "");
+  return (
+    <svg viewBox="0 0 1 1" className={className} style={style} aria-hidden>
+      <defs><clipPath id={id}><circle cx={0.5} cy={0.5} r={0.5} /></clipPath></defs>
+      <g clipPath={`url(#${id})`}>
+        {topping === "choco" && paint.choco.map((st, i) => { const pts = (st.length === 1 ? [st[0], st[0]] : st).map((q) => q.join(",")).join(" "); return <g key={i} fill="none" strokeLinecap="round" strokeLinejoin="round"><polyline points={pts} stroke="#2b1208" strokeWidth={0.04} /><polyline points={pts} stroke="#6b3a26" strokeWidth={0.012} /></g>; })}
+        {topping === "cinnamon" && paint.cin.map((q, i) => <circle key={i} cx={q[0]} cy={q[1]} r={0.005 + ((i * 37) % 5) * 0.0018} fill={i % 3 === 0 ? "#d08a45" : i % 3 === 1 ? "#b8692a" : "#8f4d1c"} />)}
+        {topping === "marshmallow" && paint.mallow.map((q, i) => <rect key={i} x={q[0] - 0.09} y={q[1] - 0.07} width={0.18} height={0.14} rx={0.06} fill="#fff6f4" stroke="#e7c4c4" strokeWidth={0.01} />)}
+      </g>
+    </svg>
+  );
+}
+
+/** level：0〜1（中身の量。0なら空っぽ）。アイスはガラス、ホットはカップ。絵は /public/barista/dr-*.png（りなさん作）。
+ *  paint：トッピングのお絵描き／showIce：氷を見せる（冷たさの調整の工程から。数は温度しだい） */
+export function DrinkCup({ d, taste, level, className = "", catalog, paint, showIce = false }: { d: Drink; taste: Taste; level: number; className?: string; catalog?: Catalog; paint?: Paint; showIce?: boolean }) {
   const cold = d.base === "cold", hasMilk = d.milk !== "none";
   const lv = Math.min(1, Math.max(0, level));
-  const liquid = mix([74, 44, 30], [214, 168, 120], Math.min(0.95, (taste.milk / 100) * 1.05 + (hasMilk ? 0.15 : 0)));
+  const liquid = surfaceColor(d, taste);
   const syrup = SYRUP_COL[d.syrup];
   const img = (n: string, st: React.CSSProperties, extra = "") => (
     // eslint-disable-next-line @next/next/no-img-element
     <img src={`/barista/dr-${n}.png`} alt="" draggable={false} className={`absolute select-none ${extra}`} style={{ imageRendering: "pixelated", ...st }} />
   );
   const discN = hasMilk ? (taste.milk > 62 ? 3 : taste.milk > 36 ? 1 : 2) : 0;
-  const whip = d.topping === "whip";
+  const whip = d.topping === "whip" && lv > 0.12;
+  const paintOn = !!paint && PAINTABLE.has(d.topping) && lv > 0.12;
+  const liqH = lv <= 0 ? 0 : 6 + lv * 72;
+  const ice = cold && showIce && lv > 0.12 ? iceCount(d.temp) : 0;
   return (
     <div className={`relative aspect-[103/130] ${className}`} role="img" aria-label="いまのドリンク">
       <div className="absolute inset-x-[6%] bottom-0 h-[6%] rounded-[50%] bg-[#b58c78]/50" />
@@ -102,39 +133,48 @@ export function DrinkCup({ d, taste, level, className = "", catalog }: { d: Drin
         <div className="absolute inset-x-0 bottom-[4%] top-[8%]">
           {img("glass", { inset: 0, width: "100%", height: "100%" })}
           <div className="absolute inset-0 overflow-hidden" style={{ WebkitMaskImage: "url(/barista/dr-glass-in.png)", maskImage: "url(/barista/dr-glass-in.png)", WebkitMaskSize: "100% 100%", maskSize: "100% 100%" }}>
-            <div className="absolute inset-x-0 bottom-0" style={{ height: `${6 + lv * 72}%`, background: liquid, mixBlendMode: "multiply", transition: "height .25s" }}>
+            <div className="absolute inset-x-0 bottom-0" style={{ height: `${liqH}%`, background: liquid, mixBlendMode: "multiply", transition: "height .25s" }}>
               {syrup && <div className="absolute inset-x-0 top-[18%] h-[3px] opacity-80" style={{ background: syrup }} />}
               {syrup && <div className="absolute inset-x-0 top-[48%] h-[3px] opacity-80" style={{ background: syrup }} />}
             </div>
-            {hasMilk && lv > 0.2 && <div className="absolute inset-x-0" style={{ bottom: `${6 + lv * 72 - 9}%`, height: "9%", background: "#fff7ea", opacity: 0.95, transition: "bottom .25s" }} />}
+            {hasMilk && lv > 0.2 && <div className="absolute inset-x-0" style={{ bottom: `${liqH - 9}%`, height: "9%", background: "#fff7ea", opacity: 0.95, transition: "bottom .25s" }} />}
           </div>
-          {lv > 0.25 && ICE_POS.map((c, k) => img(`ice${c.i}`, { left: `${c.l}%`, width: `${c.w}%`, bottom: `${6 + lv * 72 - 10 + (k % 2) * 4}%` }, "pointer-events-none"))}
+          {ICE_POS.slice(0, ice).map((c, k) => img(`ice${c.i}`, { left: `${c.l}%`, width: `${c.w}%`, bottom: `${liqH - 12 + (k % 2) * 5}%` }, "pointer-events-none"))}
+          {paintOn && <PaintSvg paint={paint} topping={d.topping} className="pointer-events-none absolute" style={{ left: "50%", bottom: `${liqH - 14}%`, width: "64%", aspectRatio: "1", transform: "translateX(-50%) scaleY(.36)", transformOrigin: "50% 100%" }} />}
+          {whip && img("whip", { left: "17%", width: "66%", bottom: `${liqH - 17}%` }, "pointer-events-none")}
         </div>
       ) : (
         <>
           {img("cup", { left: 0, bottom: "4%", width: "100%" })}
           {lv > 0.12 && img(`disc${discN}`, { left: "49%", bottom: "41%", width: `${20 + lv * 45}%`, transform: "translateX(-50%) scaleY(.42)", opacity: Math.min(1, lv * 2) })}
+          {paintOn && <PaintSvg paint={paint} topping={d.topping} className="pointer-events-none absolute" style={{ left: "49%", bottom: "41%", width: `${20 + lv * 45}%`, aspectRatio: "1", transform: "translateX(-50%) scaleY(.42)", transformOrigin: "50% 100%" }} />}
+          {whip && img("whip", { left: "25%", width: "48%", bottom: "35%" }, "pointer-events-none")}
         </>
       )}
-      {whip && img("whip", { left: "30%", width: "40%", top: cold ? "-2%" : "-4%" }, "pointer-events-none")}
-      {!whip && d.topping !== "none" && <span className="absolute left-1/2 top-[2%] -translate-x-1/2 text-2xl" aria-hidden>{findItem("topping", d.topping, catalog)?.emoji}</span>}
+      {!whip && !PAINTABLE.has(d.topping) && d.topping !== "none" && d.topping !== "whip" && <span className="absolute left-1/2 top-[2%] -translate-x-1/2 text-2xl" aria-hidden><ItemIcon emoji={findItem("topping", d.topping, catalog)?.emoji ?? ""} /></span>}
       {!cold && lv > 0.3 && <svg viewBox="0 0 40 20" className="pointer-events-none absolute left-[28%] top-[-6%] w-[40%]" aria-hidden><g stroke="#fff" strokeWidth="2.5" fill="none" opacity=".75" strokeLinecap="round"><path className="peek-steam" d="M10 18 q-5 -7 0 -14" /><path className="peek-steam" style={{ animationDelay: ".5s" }} d="M24 17 q-5 -7 0 -14" /></g></svg>}
     </div>
   );
 }
 
 /** 出来上がりの1杯（アイスは、りなさんの「入りガラス」の絵。ホットはカップ） */
-export function ServedDrink({ d, taste, className = "", catalog }: { d: Drink; taste: Taste; className?: string; catalog?: Catalog }) {
-  if (d.base !== "cold") return <DrinkCup d={d} taste={taste} level={0.85} className={className} catalog={catalog} />;
+export function ServedDrink({ d, taste, className = "", catalog, paint }: { d: Drink; taste: Taste; className?: string; catalog?: Catalog; paint?: Paint }) {
+  if (d.base !== "cold") return <DrinkCup d={d} taste={taste} level={0.85} className={className} catalog={catalog} paint={paint} />;
   const n = d.milk === "none" ? 0 : taste.milk > 62 ? 3 : taste.milk > 36 ? 1 : 2;
+  const ice = iceCount(d.temp), paintOn = !!paint && PAINTABLE.has(d.topping);
   return (
     <div className={`relative aspect-[103/130] ${className}`} role="img" aria-label="出来上がりのドリンク">
       <div className="absolute inset-x-[6%] bottom-0 h-[6%] rounded-[50%] bg-[#b58c78]/50" />
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={`/barista/dr-full${n}.png`} alt="" draggable={false} className="absolute bottom-[4%] left-0 w-full select-none" style={{ imageRendering: "pixelated" }} />
+      {paintOn && <PaintSvg paint={paint} topping={d.topping} className="pointer-events-none absolute" style={{ left: "50%", bottom: "66%", width: "56%", aspectRatio: "1", transform: "translateX(-50%) scaleY(.36)", transformOrigin: "50% 100%" }} />}
+      {ICE_POS.slice(0, ice).map((c, k) => (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img key={k} src={`/barista/dr-ice${c.i}.png`} alt="" draggable={false} className="pointer-events-none absolute select-none" style={{ imageRendering: "pixelated", left: `${c.l}%`, width: `${c.w}%`, bottom: `${60 + (k % 2) * 5}%` }} />
+      ))}
       {d.topping === "whip" && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src="/barista/dr-whip.png" alt="" draggable={false} className="absolute left-[30%] top-[-2%] w-[40%] select-none" style={{ imageRendering: "pixelated" }} />)}
+        <img src="/barista/dr-whip.png" alt="" draggable={false} className="absolute left-[17%] bottom-[55%] w-[66%] select-none" style={{ imageRendering: "pixelated" }} />)}
     </div>
   );
 }

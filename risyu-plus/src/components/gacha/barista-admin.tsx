@@ -1,4 +1,5 @@
 "use client";
+import { ItemIcon } from "./barista-ui";
 import { useCallback, useEffect, useState } from "react";
 import { Button, Card, ConfirmButton, ErrorText, Field, inputClass } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
@@ -179,7 +180,7 @@ function Items() {
       <ul className="flex flex-col gap-2">
         {shown.map((x) => (
           <li key={x.item.id} className={`flex items-center gap-3 rounded-2xl border border-border p-2 ${x.enabled ? "" : "opacity-60"}`}>
-            <span className="text-3xl" aria-hidden>{x.item.emoji}</span>
+            <span className="text-3xl" aria-hidden><ItemIcon emoji={x.item.emoji} /></span>
             <div className="min-w-0 flex-1 text-sm"><p className="font-bold">{x.item.name}{x.custom ? "（追加）" : x.edited ? "（編集ずみ）" : ""}{x.enabled ? "" : "（かくしています）"}</p><p className="truncate text-xs text-muted">ランク{x.item.rank}　{TASTE_KEYS.filter((k) => x.item.d[k]).map((k) => `${TASTE_LABEL[k]}${(x.item.d[k] ?? 0) > 0 ? "+" : ""}${x.item.d[k]}`).join(" ") || "味の変化なし"}</p></div>
             <div className="flex shrink-0 flex-col gap-1">
               <Button variant="ghost" onClick={() => { setF(fromI(x)); setErr(null); setMsg(null); }}>編集</Button>
