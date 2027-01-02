@@ -1632,4 +1632,9 @@ create index mahjong_games_active on public.mahjong_games (status);
 alter table public.mahjong_games enable row level security;
 insert into app_internal.migrations (version, name, checksum) values ('20261230000100', '20261230000100_mahjong.sql', '6124feb73d38fef45f6400ca379497a891de54ae7e50ddade61be5d0836dbf8e');
 
+-- ===== 20270102000100_item_acquired_at.sql =====
+-- 「新しく手に入れたアイテム」に赤丸を出すため、はじめて手に入れた日時を残す（既存の行は、この更新をした日時になる）
+alter table public.gacha_items add column acquired_at timestamptz not null default now();
+insert into app_internal.migrations (version, name, checksum) values ('20270102000100', '20270102000100_item_acquired_at.sql', 'cbd564b7ea715661b70865be448ea40c64245520e7150d927aa0085f066a9c98');
+
 commit;

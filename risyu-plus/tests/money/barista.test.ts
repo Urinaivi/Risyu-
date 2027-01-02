@@ -244,3 +244,24 @@ describe("バリスタ：性格・口ぐせ・お客様と材料の管理", () =
     expect((await h.call(h.partner, "GET", "/api/gacha/barista/customer?id=!!")).status).toBe(400);
   });
 });
+
+describe("赤丸（バッジ）", () => {
+  it("見た日時より新しいものだけが数えられる。はじめて（Cookieなし）は数えない", async () => {
+    const { parseSeen } = await import("../../src/server/gacha/badges");
+    expect(Object.keys(parseSeen("draw:2027-01-02T00:00:00.000Z,xx:1,dex:bad"))).toEqual(["draw"]);
+    const hourAgo = new Date(Date.now() - 3600_000).toISOString(), ahead = new Date(Date.now() + 3600_000).toISOString();
+    await h.q(`insert into public.gacha_themes (id, name, kind, starts_at, published) values ('badge-t','新テーマ','permanent', now() - interval '1 minute', true) on conflict do nothing`);
+    await h.q(`insert into public.gacha_parts (id, theme_id, name, category, rarity) values ('badge-p','badge-t','新パーツ','acc','N') on conflict do nothing`);
+    await h.q(`insert into public.gacha_items (user_id, part_id) select id, 'badge-p' from public.users where nickname is not null limit 1 on conflict do nothing`);
+    const uid = (await h.q(`select user_id from public.gacha_items where part_id='badge-p'`))[0].user_id as string;
+    const { getBadges } = await import("../../src/server/gacha/badges");
+    const a = await getBadges(uid, parseSeen(`draw:${hourAgo},dress:${hourAgo},dex:${hourAgo},album:${hourAgo}`));
+    expect(a.draw).toBeGreaterThanOrEqual(1); expect(a.dress).toBe(1); expect(a.dex).toBe(1);
+    const b = await getBadges(uid, parseSeen(`draw:${ahead},dress:${ahead},dex:${ahead},album:${ahead}`));
+    expect(b.draw).toBe(0); expect(b.dress).toBe(0); expect(b.dex).toBe(0);
+    const c = await getBadges(uid, {});
+    expect(c.draw + c.dress + c.dex + c.album).toBe(0);
+    const r = await h.call(h.me, "GET", "/api/gacha/badges");
+    expect(r.status).toBe(200); expect(typeof r.body.total).toBe("number");
+  });
+});
