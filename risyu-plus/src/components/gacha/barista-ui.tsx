@@ -78,30 +78,47 @@ export function Sprite({ n, name, className = "", style }: { n: number; name: st
   return <img src={`/barista/c${n}.png`} alt={name} draggable={false} className={`select-none ${className}`} style={{ imageRendering: "pixelated", ...style }} />;
 }
 
-// ---- ドリンクの見た目（材料にあわせて変わる） ----
+// ---- ドリンクの見た目（りなさんのドット絵＋中身はコードで描く） ----
 const SYRUP_COL: Record<string, string> = { vanilla: "#f5e6b8", caramel: "#c98a3c", brownsugar: "#a8652e", hazelnut: "#b98a5a", kuromitsu: "#3b2a20", lavender: "#b8a2e0" };
 const mix = (a: number[], b: number[], t: number) => `rgb(${a.map((x, i) => Math.round(x + (b[i] - x) * t)).join(",")})`;
+const ICE_POS = [{ l: 20, b: 0.0, i: 0, w: 30 }, { l: 46, b: 0.0, i: 3, w: 33 }, { l: 62, b: 0.0, i: 1, w: 28 }];
+/** level：0〜1（中身の量）。アイスはガラス、ホットはカップ。絵は /public/barista/dr-*.png（りなさん作） */
 export function DrinkCup({ d, taste, level, className = "", catalog }: { d: Drink; taste: Taste; level: number; className?: string; catalog?: Catalog }) {
+  void catalog;
   const cold = d.base === "cold", hasMilk = d.milk !== "none";
-  const liquid = mix([74, 44, 30], [232, 200, 160], Math.min(0.9, (taste.milk / 100) * 1.05 + (hasMilk ? 0.2 : 0)));
-  const topY = 118 - 88 * Math.min(1, Math.max(0.05, level));
-  const top = findItem("topping", d.topping, catalog), syrup = SYRUP_COL[d.syrup];
+  const lv = Math.min(1, Math.max(0, level));
+  const liquid = mix([74, 44, 30], [214, 168, 120], Math.min(0.95, (taste.milk / 100) * 1.05 + (hasMilk ? 0.15 : 0)));
+  const syrup = SYRUP_COL[d.syrup];
+  const img = (n: string, st: React.CSSProperties, extra = "") => (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={`/barista/dr-${n}.png`} alt="" draggable={false} className={`absolute select-none ${extra}`} style={{ imageRendering: "pixelated", ...st }} />
+  );
+  const discN = hasMilk ? (taste.milk > 62 ? 3 : taste.milk > 36 ? 1 : 2) : 0;
+  const whip = d.topping === "whip";
   return (
-    <svg viewBox="0 0 140 150" className={className} aria-label="いまのドリンク" role="img">
-      <defs><clipPath id="cup"><path d="M30 28 H106 L98 124 Q97 132 88 132 H48 Q39 132 38 124 Z" /></clipPath></defs>
-      <ellipse cx="68" cy="140" rx="52" ry="8" fill="#b58c78" opacity=".55" />
-      {!cold && <path d="M104 48 q26 4 22 28 q-3 20 -24 20" fill="none" stroke="#f3e4da" strokeWidth="9" strokeLinecap="round" />}
-      <g clipPath="url(#cup)">
-        <rect x="20" y="20" width="100" height="120" fill="#ffffff" opacity=".35" />
-        <rect x="20" y={topY} width="100" height={140 - topY} fill={liquid} style={{ transition: "all .4s" }} />
-        {syrup && <path d={`M34 ${topY + 8} q20 14 40 0 t40 0 M36 ${topY + 26} q20 14 40 0 t40 0`} fill="none" stroke={syrup} strokeWidth="5" opacity=".85" />}
-        {hasMilk && <rect x="20" y={topY} width="100" height="9" fill="#fff7ea" opacity=".95" />}
-        {cold && [[48, 62, 14], [70, 52, 15], [86, 74, 13]].map(([x, y, s], i) => <rect key={i} x={x} y={Math.max(y, topY + 2)} width={s} height={s} rx="3" fill="#fff" opacity=".55" transform={`rotate(${i * 12 - 10} ${x} ${y})`} />)}
-      </g>
-      <path d="M30 28 H106 L98 124 Q97 132 88 132 H48 Q39 132 38 124 Z" fill="none" stroke="#fff" strokeWidth="4" opacity=".9" />
-      <path d="M30 28 H106 L98 124 Q97 132 88 132 H48 Q39 132 38 124 Z" fill="none" stroke="#c9a999" strokeWidth="1.5" />
-      {d.topping !== "none" && top && <text x="68" y={topY - 1} textAnchor="middle" fontSize="22">{top.emoji}</text>}
-      {!cold && level > 0.3 && <g stroke="#fff" strokeWidth="3" fill="none" opacity=".7" strokeLinecap="round"><path className="peek-steam" d="M52 16 q-6 -8 0 -14" /><path className="peek-steam" style={{ animationDelay: ".5s" }} d="M72 14 q-6 -8 0 -14" /></g>}
-    </svg>
+    <div className={`relative aspect-[103/130] ${className}`} role="img" aria-label="いまのドリンク">
+      <div className="absolute inset-x-[6%] bottom-0 h-[6%] rounded-[50%] bg-[#b58c78]/50" />
+      {cold ? (
+        <div className="absolute inset-x-0 bottom-[4%] top-[8%]">
+          {img("glass", { inset: 0, width: "100%", height: "100%" })}
+          <div className="absolute inset-0 overflow-hidden" style={{ WebkitMaskImage: "url(/barista/dr-glass-in.png)", maskImage: "url(/barista/dr-glass-in.png)", WebkitMaskSize: "100% 100%", maskSize: "100% 100%" }}>
+            <div className="absolute inset-x-0 bottom-0" style={{ height: `${6 + lv * 72}%`, background: liquid, mixBlendMode: "multiply", transition: "height .25s" }}>
+              {syrup && <div className="absolute inset-x-0 top-[18%] h-[3px] opacity-80" style={{ background: syrup }} />}
+              {syrup && <div className="absolute inset-x-0 top-[48%] h-[3px] opacity-80" style={{ background: syrup }} />}
+            </div>
+            {hasMilk && lv > 0.2 && <div className="absolute inset-x-0" style={{ bottom: `${6 + lv * 72 - 9}%`, height: "9%", background: "#fff7ea", opacity: 0.95, transition: "bottom .25s" }} />}
+          </div>
+          {lv > 0.25 && ICE_POS.map((c, k) => img(`ice${c.i}`, { left: `${c.l}%`, width: `${c.w}%`, bottom: `${6 + lv * 72 - 10 + (k % 2) * 4}%` }, "pointer-events-none"))}
+        </div>
+      ) : (
+        <>
+          {img("cup", { left: 0, bottom: "4%", width: "100%" })}
+          {lv > 0.12 && img(`disc${discN}`, { left: "49%", bottom: "41%", width: `${20 + lv * 45}%`, transform: "translateX(-50%) scaleY(.42)", opacity: Math.min(1, lv * 2) })}
+        </>
+      )}
+      {whip && img("whip", { left: "30%", width: "40%", top: cold ? "-2%" : "-4%" }, "pointer-events-none")}
+      {!whip && d.topping !== "none" && <span className="absolute left-1/2 top-[2%] -translate-x-1/2 text-2xl" aria-hidden>{findItem("topping", d.topping, catalog)?.emoji}</span>}
+      {!cold && lv > 0.3 && <svg viewBox="0 0 40 20" className="pointer-events-none absolute left-[28%] top-[-6%] w-[40%]" aria-hidden><g stroke="#fff" strokeWidth="2.5" fill="none" opacity=".75" strokeLinecap="round"><path className="peek-steam" d="M10 18 q-5 -7 0 -14" /><path className="peek-steam" style={{ animationDelay: ".5s" }} d="M24 17 q-5 -7 0 -14" /></g></svg>}
+    </div>
   );
 }

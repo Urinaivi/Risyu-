@@ -14,7 +14,7 @@ import { playSfx } from "@/lib/sfx";
 import { useAvatars } from "./avatar-data";
 import { AvatarStack } from "./avatar-stack";
 import { BackBtn, Badge, Bubble, DrinkCup, GameBtn, Panel, Pill, Screen, SceneBox, Sprite } from "./barista-ui";
-import { ArtPad, Gauge, GrindPad } from "./barista-parts";
+import { ArtPad, GrindPad, PourPad } from "./barista-parts";
 import { CustomerModal, UserBadge, UserModal } from "./barista-user";
 
 const GRADE_COL: Record<Grade, string> = { S: "#e0457b", A: "#e8590c", B: "#2f9e44", C: "#1c7ed6", D: "#868e96" };
@@ -200,13 +200,14 @@ function Craft({ play, asked, catalog, rank, onExit, onDone }: { play: PublicPla
       {/* 中：ドリンクと操作 */}
       <div className="absolute bottom-3 left-[calc(21vw+1.5rem)] top-16 flex w-[30vw] min-w-[10rem] flex-col gap-2">
         <div className="relative flex min-h-0 flex-1 items-center justify-center">
-          {artStep ? <ArtPad key={d.art} kind={d.art} onResult={(s) => { setOps((o) => ({ ...o, art: s })); setT((x) => ({ ...x, art: true })); }} /> : <DrinkCup catalog={catalog} d={d} taste={taste} level={0.15 + step * 0.085} className="h-full max-h-[34dvh] w-auto" />}
+          {artStep ? <ArtPad key={d.art} kind={d.art} onResult={(s) => { setOps((o) => ({ ...o, art: s })); setT((x) => ({ ...x, art: true })); }} />
+            : step === 2 ? <GrindPad onChange={(p) => setOps((o) => ({ ...o, grind: p }))} />
+            : step === 3 ? <PourPad key="hot" kind="hot" touched={t.ext} onCommit={(p) => { set({ extractPos: p }); setT((x) => ({ ...x, ext: true })); }}>{(a) => <DrinkCup catalog={catalog} d={{ ...d, milk: "none" }} taste={computeTaste({ ...d, milk: "none", extractPos: a }, catalog)} level={0.06 + (a / 100) * 0.6} className="h-full w-auto" />}</PourPad>
+            : step === 4 && d.milk !== "none" ? <PourPad key="milk" kind="milk" touched={t.milk} onCommit={(p) => { set({ milkPos: p }); setT((x) => ({ ...x, milk: true })); }}>{(a) => <DrinkCup catalog={catalog} d={d} taste={computeTaste({ ...d, milkPos: a }, catalog)} level={0.45 + (a / 100) * 0.4} className="h-full w-auto" />}</PourPad>
+            : <DrinkCup catalog={catalog} d={d} taste={taste} level={0.15 + step * 0.085} className="h-full max-h-[34dvh] w-auto" />}
         </div>
         <Panel className="shrink-0 p-2">
-          {step === 2 && <GrindPad onChange={(p) => setOps((o) => ({ ...o, grind: p }))} />}
-          {step === 3 && <Gauge label="抽出する（ドラッグして、はなす）" left="みじかい" right="ながい" touched={t.ext} onCommit={(p) => { set({ extractPos: p }); setT((x) => ({ ...x, ext: true })); }} />}
-          {step === 4 && d.milk !== "none" && <Gauge label="ミルクを注ぐ（ドラッグして、はなす）" left="すこし" right="たっぷり" touched={t.milk} onCommit={(p) => { set({ milkPos: p }); setT((x) => ({ ...x, milk: true })); }} />}
-          <div className={step === 2 || step === 3 || (step === 4 && d.milk !== "none") ? "mt-1" : ""}><MiniTaste taste={taste} /></div>
+          <MiniTaste taste={taste} />
         </Panel>
       </div>
       {/* 右：材料えらび */}
