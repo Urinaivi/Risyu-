@@ -7,6 +7,7 @@ import { showTicketGet } from "@/lib/gacha/ticket-popup";
 import { CATCH, TIMING, barPos, comboBonus, hitPoints, type GameKey, type Hit, type Stop } from "@/lib/gacha/minigame";
 import { playSfx } from "@/lib/sfx";
 import type { BaristaState } from "@/lib/gacha/barista-types";
+import type { MjState } from "@/lib/gacha/mahjong-types";
 
 type DayResult = { day: string; me: number | null; partner: number | null; outcome: "win" | "lose" | "tie" | "none" };
 type GameInfo = { key: GameKey; label: string; icon: string; rule: string; used: number; left: number; best: number | null; high: number | null; partnerHigh: number | null; perTicket: number; maxTickets: number };
@@ -34,11 +35,14 @@ export function MiniGameView({ isAdmin = false }: { isAdmin?: boolean }) {
   const [play, setPlay] = useState<Started | null>(null);
   const [fin, setFin] = useState<Finished | null>(null);
   const [ba, setBa] = useState<BaristaState | null>(null);
+  const [mj, setMj] = useState<MjState | null>(null);
   const load = useCallback(async () => {
     const r = await callApi<State>("GET", "/api/gacha/minigame");
     if (r.ok) { setSt(r.data); setErr(null); if (r.data.settled > 0) showTicketGet(r.data.settled, "勝ちボーナス"); } else setErr(r.message);
     const b = await callApi<BaristaState>("GET", "/api/gacha/barista");
     if (b.ok) { setBa(b.data); if (b.data.settled > 0) showTicketGet(b.data.settled, "バリスタの勝ちボーナス"); }
+    const m = await callApi<MjState>("GET", "/api/gacha/mahjong");
+    if (m.ok) setMj(m.data);
   }, []);
   useEffect(() => { const t = setTimeout(() => void load(), 0); return () => clearTimeout(t); }, [load]);
 
@@ -88,6 +92,14 @@ export function MiniGameView({ isAdmin = false }: { isAdmin?: boolean }) {
           </div>
           <p className="mt-2 text-xs text-muted">今日の最高 {ba.best ?? "—"} 点（その日の最高の満足度で勝負）／のこり {ba.left} 回</p>
           <Link href="/gacha/minigame/barista" className="mt-3 flex min-h-12 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-text">{ba.play ? "つづきから接客する" : ba.left > 0 ? "あそぶ！" : "今日はおしまい（図鑑・成績を見る）"}</Link>
+        </Card>
+      )}
+      {mj && (
+        <Card title="🀄 ふたり麻雀">
+          <p className="text-sm">{mj.partner ?? "あいて"}と、それぞれのスマホで対戦！二人打ちの麻雀です。遊ぶとチケット {mj.cfg.playTickets} 枚、勝つとさらに {mj.cfg.winTickets} 枚。1日 {mj.cfg.maxGames} 回まで。</p>
+          {mj.game?.status === "waiting" && mj.game.me === 1 && <p className="mt-2 rounded-xl bg-accent-soft p-2 text-sm font-bold">💬 {mj.game.names[0]}さんが待っています！</p>}
+          <p className="mt-2 text-xs text-muted">通算 {mj.stats.wins}勝 / {mj.stats.plays}戦　今日のこり {mj.left} 回</p>
+          <Link href="/gacha/minigame/mahjong" className="mt-3 flex min-h-12 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-text">{mj.game && mj.game.status !== "waiting" ? "対戦のつづきへ" : mj.left > 0 ? "あそぶ！" : "今日はおしまい"}</Link>
         </Card>
       )}
       {st && (

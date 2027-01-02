@@ -1608,4 +1608,28 @@ create index barista_plays_user_day on public.barista_plays (user_id, day);
 alter table public.barista_plays enable row level security;
 insert into app_internal.migrations (version, name, checksum) values ('20261229000100', '20261229000100_barista.sql', '8e4dcd6e1c646f0005353b380cebf1fe3e97b67bd1f15727c7818090cf231031');
 
+-- ===== 20261230000100_mahjong.sql =====
+-- ミニゲーム「ふたり麻雀」：ふたりがそれぞれのスマホで対戦する。盤面（山・手牌）はサーバーだけが持つ
+create table public.mahjong_games (
+  id          uuid primary key default gen_random_uuid(),
+  day         date not null,                                   -- はじまった日（日本時間）
+  host_id     uuid not null references public.users (id),      -- 席0（さいしょに待っていた人）
+  guest_id    uuid references public.users (id),               -- 席1
+  status      text not null default 'waiting' check (status in ('waiting', 'playing', 'done', 'cancelled')),
+  state       jsonb,                                           -- 盤面（山・手牌をふくむ。画面にはそのまま出さない）
+  version     integer not null default 0,                      -- 1回操作するごとに +1（同時操作の防止）
+  winner_id   uuid references public.users (id),
+  tickets     jsonb not null default '{}'::jsonb,              -- 終了時に渡したチケット { ユーザーID: 枚数 }
+  closed_by   uuid[] not null default '{}',                    -- 結果画面を閉じた人
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  finished_at timestamptz,
+  check (guest_id is null or guest_id <> host_id),
+  check (status <> 'playing' or (guest_id is not null and state is not null))
+);
+create index mahjong_games_day on public.mahjong_games (day);
+create index mahjong_games_active on public.mahjong_games (status);
+alter table public.mahjong_games enable row level security;
+insert into app_internal.migrations (version, name, checksum) values ('20261230000100', '20261230000100_mahjong.sql', '6124feb73d38fef45f6400ca379497a891de54ae7e50ddade61be5d0836dbf8e');
+
 commit;

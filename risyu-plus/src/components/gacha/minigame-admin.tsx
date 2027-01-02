@@ -4,17 +4,19 @@ import { Button, Card, ErrorText, Field, inputClass } from "@/components/ui";
 import { callApi } from "@/lib/api-client";
 import { GRADES, RANK_NAMES, type BaristaCfg } from "@/lib/gacha/barista";
 import { GameTab } from "./admin-view";
+import { MahjongAdmin } from "./mahjong-admin";
 
 /** ミニゲーム管理画面：ゲームごとに、チケットの量などを変えられる。新しいゲームが増えたら、ここにタブを足す */
 export function MiniGameAdmin() {
-  const [tab, setTab] = useState<"barista" | "old">("barista");
+  const [tab, setTab] = useState<"barista" | "mahjong" | "old">("barista");
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button type="button" onClick={() => setTab("barista")} className={`min-h-12 flex-1 rounded-full border-2 text-sm font-bold ${tab === "barista" ? "border-primary bg-accent-soft" : "border-border"}`}>☕ バリスタEveryday</button>
+        <button type="button" onClick={() => setTab("mahjong")} className={`min-h-12 flex-1 rounded-full border-2 text-sm font-bold ${tab === "mahjong" ? "border-primary bg-accent-soft" : "border-border"}`}>🀄 ふたり麻雀</button>
         <button type="button" onClick={() => setTab("old")} className={`min-h-12 flex-1 rounded-full border-2 text-sm font-bold ${tab === "old" ? "border-primary bg-accent-soft" : "border-border"}`}>🎮 かりのゲーム3つ</button>
       </div>
-      {tab === "barista" ? <BaristaAdmin /> : <GameTab />}
+      {tab === "barista" ? <BaristaAdmin /> : tab === "mahjong" ? <MahjongAdmin /> : <GameTab />}
     </div>
   );
 }

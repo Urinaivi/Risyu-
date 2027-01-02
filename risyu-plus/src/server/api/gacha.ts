@@ -8,6 +8,7 @@ import { query } from "../db";
 import * as g from "../gacha/service";
 import * as mg from "../gacha/minigame";
 import * as ba from "../gacha/barista";
+import * as mj from "../gacha/mahjong";
 
 const Count = z.object({
   themeId: z.string().min(1).max(40),
@@ -365,4 +366,41 @@ export const gachaBaristaConfigGetHandler = api(async (req) => {
 export const gachaBaristaConfigPutHandler = api(async (req) => {
   await requireSession(req, { write: true, admin: true });
   return json({ config: await ba.putConfig(await readJson(req, CfgBody)) });
+});
+
+// ---- ふたり麻雀 ----
+export const gachaMahjongStateHandler = api(async (req) => {
+  const s = await requireSession(req);
+  return json(await mj.getState(s.user.id));
+});
+export const gachaMahjongJoinHandler = api(async (req) => {
+  const s = await requireSession(req, { write: true });
+  await readJson(req, z.object({}));
+  return json(await mj.join(s.user.id));
+});
+export const gachaMahjongActHandler = api(async (req) => {
+  const s = await requireSession(req, { write: true });
+  const action = z.union([
+    z.object({ type: z.literal("discard"), tile: z.number().int().min(0).max(67), riichi: z.boolean().optional() }),
+    z.object({ type: z.enum(["tsumo", "ron", "pass", "next", "abandon", "close"]) }),
+  ]);
+  const b = await readJson(req, z.object({ gameId: z.string().uuid({ error: "対戦の指定が正しくありません" }), version: z.number().int().min(0), action }), 2 * 1024);
+  return json(await mj.act(s.user.id, b));
+});
+const Bool = z.boolean();
+const MjCfgBody = z.object({
+  maxGames: z.number().int().min(1).max(50), playTickets: z.number().int().min(0).max(1000), winTickets: z.number().int().min(0).max(1000),
+  hands: z.number().int().min(1).max(16), startPoints: z.number().int().min(1000).max(200000), handSize: z.union([z.literal(7), z.literal(10), z.literal(13)]),
+  renchan: Bool, riichiStick: z.number().int().min(0).max(10000), tenpaiPay: z.number().int().min(0).max(10000), tobi: Bool, kiriage: Bool, yakumanOn: Bool,
+  deadWall: z.number().int().min(2).max(30),
+  tiles: z.object({ man: z.enum(["none", "19", "all"]), pin: Bool, sou: Bool, honors: Bool, copies: z.number().int().min(1).max(4), redMan: z.number().int().min(0).max(4), redPin: z.number().int().min(0).max(4), redSou: z.number().int().min(0).max(4) }),
+  dora: Bool, uraDora: Bool, redDora: Bool, yaku: z.record(z.string().max(20), Bool),
+});
+export const gachaMahjongConfigGetHandler = api(async (req) => {
+  await requireSession(req, { admin: true });
+  return json({ config: await mj.getConfig() });
+});
+export const gachaMahjongConfigPutHandler = api(async (req) => {
+  await requireSession(req, { write: true, admin: true });
+  return json({ config: await mj.putConfig(await readJson(req, MjCfgBody, 8 * 1024)) });
 });
